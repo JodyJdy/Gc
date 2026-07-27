@@ -58,11 +58,10 @@ void initializeTypeData(char* data, const BaseType* type) {
     }
 
     if (const auto* objectType = dynamic_cast<const Type*>(type)) {
-        size_t offset = 0;
-        for (const Field* field : objectType->fields) {
+        for (size_t i = 0; i < objectType->fields.size(); ++i) {
+            const Field* field = objectType->fields[i];
             if (field != nullptr) {
-                initializeFieldData(data + offset, *field);
-                offset += field->space();
+                initializeFieldData(data + objectType->fieldOffsets[i], *field);
             }
         }
     } else if (const auto* arrayType = dynamic_cast<const ArrayType*>(type)) {
@@ -108,13 +107,7 @@ FieldLocation locateField(Object* object, const size_t index) {
         throw std::out_of_range("Invalid object field index");
     }
 
-    size_t offset = 0;
-    for (size_t current = 0; current < index; ++current) {
-        if (objectType->fields[current] != nullptr) {
-            offset += objectType->fields[current]->space();
-        }
-    }
-    return {objectType->fields[index], objectData(object) + offset};
+    return {objectType->fields[index], objectData(object) + objectType->fieldOffsets[index]};
 }
 
 struct ItemLocation {
@@ -152,7 +145,7 @@ void checkValueType(const GcValue& value, uint8_t expectedType) {
 }
 
 void writeValue(char* address, uint8_t type, uint8_t storageType,
-                BaseType* objectType, const GcValue& value) {
+                const BaseType* objectType, const GcValue& value) {
     checkValueType(value, type);
     if (storageType == POINTER) {
         std::memcpy(address, &value.value.obj, POINTER_SIZE);
@@ -293,9 +286,9 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
 
     if (const auto* objectType = dynamic_cast<const Type*>(type)) {
         output << objectType->name << '{';
-        size_t offset = 0;
         bool first = true;
-        for (const Field* field : objectType->fields) {
+        for (size_t i = 0; i < objectType->fields.size(); ++i) {
+            const Field* field = objectType->fields[i];
             if (field == nullptr) {
                 continue;
             }
@@ -304,8 +297,7 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
             }
             output << field->name << ':';
             printValue(field->type, field->storageType, field->objectType,
-                       data + offset, output, visited);
-            offset += field->space();
+                       data + objectType->fieldOffsets[i], output, visited);
             first = false;
         }
         output << '}';
@@ -347,7 +339,7 @@ void write_item(Object* obj, const size_t index, const GcValue gc) {
                arrayType->elementObjectType, gc);
 }
 
-GcValue read_item(Object* obj, size_t index) {
+GcValue read_item(Object* obj, const size_t index) {
     const auto [arrayType, address] = locateItem(obj, index);
     return readValue(address, arrayType->elementType,
                      arrayType->elementStorageType);

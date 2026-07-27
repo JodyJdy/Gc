@@ -20,31 +20,37 @@ struct GcValue {
     }value;
     GcValue(){}
 
-    GcValue(bool b){
+    explicit GcValue(const bool b){
         value.b = b;
         type = BOOL;
     }
-    GcValue(char c){
+
+    explicit GcValue(const char c){
         value.c = c;
         type = CHAR;
     }
-    GcValue(int8_t i8){
+
+    explicit GcValue(const int8_t i8){
         value.i8 = i8;
         type = INT_8;
     }
-    GcValue(int16_t i16){
+
+    explicit GcValue(const int16_t i16){
         value.i16 = i16;
         type = INT_16;
     }
-    GcValue(int32_t i32){
+
+    explicit GcValue(const int32_t i32){
         value.i32 = i32;
         type = INT_32;
     }
-    GcValue(int64_t i64){
+
+    explicit GcValue(const int64_t i64){
         value.i64 = i64;
         type = INT_64;
     }
-    GcValue(void* obj){
+
+    explicit GcValue(void* obj){
         value.obj = obj;
         type = OBJECT;
     }
@@ -72,7 +78,7 @@ public:
 };
 
 constexpr size_t OBJECT_ALIGNMENT = alignof(std::max_align_t);
-inline constexpr std::nullptr_t NULL_POINTER = nullptr;
+inline constexpr auto NULL_POINTER = nullptr;
 
 [[nodiscard]] inline size_t objectSize(const BaseType* type) {
     const size_t size = sizeof(Object) +

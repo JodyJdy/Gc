@@ -74,12 +74,17 @@ public:
 class Type : public BaseType {
 public:
     std::vector<Field*> fields;
+    std::vector<size_t> fieldOffsets;
+    size_t cachedSpace = 0;
 
     Type() = default;
 
     explicit Type(std::string name, std::vector<Field*> fields = {})
         : BaseType(std::move(name)), fields(std::move(fields)) {
+        computeOffsets();
     }
+
+    void computeOffsets();
 
     [[nodiscard]] size_t space() const override;
 };

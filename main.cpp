@@ -1,88 +1,121 @@
-#include "include/object.h"
-
+#include "include/mark_sweep_heap.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
+#include <atomic>
+#include <vector>
 
-int main() {
-    Type* personType = makeType(
+namespace {
+
+Type* personType;
+ArrayType* scoresType;
+ArrayType* friendsType;
+std::vector<BaseType*> allTypes;
+
+Type* makePersonType() {
+    Type* t = makeType(
         "Person",
         {makeField("active", BOOL), makeField("age", INT_32),
          makeSelfField("next")});
-    ArrayType* scoresType = makeArrayType("Scores", 3, INT_16);
-    ArrayType* friendsType =
-        makeArrayType("Friends", 2, OBJECT, POINTER, personType);
+    allTypes.push_back(t);
+    return t;
+}
 
-    char* aliceMemory = new char[objectSize(personType)];
-    char* bobMemory = new char[objectSize(personType)];
-    char* scoresMemory = new char[objectSize(scoresType)];
-    char* friendsMemory = new char[objectSize(friendsType)];
+ArrayType* makeScoresType() {
+    ArrayType* t = makeArrayType("Scores", 3, INT_16);
+    allTypes.push_back(t);
+    return t;
+}
 
-    Object* alice = initializeObject(aliceMemory, personType);
-    Object* bob = initializeObject(bobMemory, personType);
-    Object* scores = initializeObject(scoresMemory, scoresType);
-    Object* friends = initializeObject(friendsMemory, friendsType);
+ArrayType* makeFriendsType(Type* pt) {
+    ArrayType* t = makeArrayType("Friends", 2, OBJECT, POINTER, pt);
+    allTypes.push_back(t);
+    return t;
+}
 
-    GcValue active{};
-    active.type = BOOL;
-    active.value.b = true;
-    write_field(alice, 0, active);
+std::atomic<bool> running{true};
 
-    GcValue age{};
-    age.type = INT_32;
-    age.value.i32 = 18;
-    write_field(alice, 1, age);
+}
 
-    GcValue next{};
-    next.type = OBJECT;
-    next.value.obj = bob;
-    write_field(alice, 2, next);
+int main() {
+    personType = makePersonType();
+    scoresType = makeScoresType();
+    friendsType = makeFriendsType(personType);
 
-    GcValue score{};
-    score.type = INT_16;
-    score.value.i16 = 100;
-    write_item(scores, 0, score);
-    score.value.i16 = 95;
-    write_item(scores, 1, score);
-    score.value.i16 = 88;
-    write_item(scores, 2, score);
+    constexpr size_t HEAP_SIZE = 1024 * 1024;
+    MarkSweepHeap heap(HEAP_SIZE);
 
-    GcValue friendValue{};
-    friendValue.type = OBJECT;
-    friendValue.value.obj = alice;
-    write_item(friends, 0, friendValue);
-    friendValue.value.obj = bob;
-    write_item(friends, 1, friendValue);
+    std::vector<BaseType*> typePool{personType, scoresType, friendsType};
+    size_t typeCursor = 0;
 
-    const GcValue readAge = read_field(alice, 1);
-    const GcValue readNext = read_field(alice, 2);
-    const GcValue readScore = read_item(scores, 1);
-    const GcValue readFriend = read_item(friends, 0);
-    const bool passed = readAge.value.i32 == 18 &&
-                        readNext.value.obj == bob && readScore.value.i16 == 95 &&
-                        readFriend.value.obj == alice;
+    auto alloc = [&heap, &typePool, &typeCursor]() -> Object* {
+        BaseType* t = typePool[typeCursor % typePool.size()];
+        ++typeCursor;
+        Object* obj = heap.allocate(t);
+        if (obj == nullptr) {
+            return nullptr;
+        }
+        if (t == personType) {
+            GcValue active{true};
+            write_field(obj, 0, active);
+            GcValue age{static_cast<int32_t>(rand() % 100)};
+            write_field(obj, 1, age);
+        } else if (t == scoresType) {
+            for (uint32_t i = 0; i < 3; ++i) {
+                GcValue s{static_cast<int16_t>(rand() % 101)};
+                write_item(obj, i, s);
+            }
+        }
+        return obj;
+    };
 
-    std::cout << "Person: ";
-    alice->print();
-    std::cout << "Scores: ";
-    scores->print();
-    std::cout << "Friends: ";
-    friends->print();
-    std::cout << (passed ? "All tests passed\n" : "Test failed\n");
+    auto read_barrier = [](Object*) {};
+    auto write_barrier = [](Object* src, size_t index, Object* dst) {
+        if (src == nullptr) return;
+        BaseType* type = src->type;
+        if (auto* pt = dynamic_cast<Type*>(type)) {
+            if (index < pt->fields.size() &&
+                pt->fields[index]->storageType == POINTER) {
+                GcValue v{static_cast<void*>(dst)};
+                write_field(src, index, v);
+            }
+        } else if (auto* at = dynamic_cast<ArrayType*>(type)) {
+            if (at->elementStorageType == POINTER && index < at->length) {
+                GcValue v{static_cast<void*>(dst)};
+                write_item(src, index, v);
+            }
+        }
+    };
 
-    alice->~Object();
-    bob->~Object();
-    scores->~Object();
-    friends->~Object();
-    delete[] aliceMemory;
-    delete[] bobMemory;
-    delete[] scoresMemory;
-    delete[] friendsMemory;
+    MutatorManager manager(1, alloc, read_barrier, write_barrier);
+    manager.start();
 
-    for (Field* field : personType->fields) {
-        delete field;
+    int gc_count = 0;
+    for (int i = 0; i < 10 && running.load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        heap.collect(manager);
+        ++gc_count;
+        std::cout << "[Main] GC #" << gc_count << " completed. "
+                  << "Heap used=" << heap.usedBytes() << "/" << heap.totalBytes()
+                  << ", objects=" << heap.objectCount() << std::endl;
     }
-    delete personType;
-    delete scoresType;
-    delete friendsType;
 
-    return passed ? 0 : 1;
+    running.store(false);
+    manager.stop_the_world();
+
+    std::cout << "\n=== Final Heap State ===" << std::endl;
+    std::cout << "Total GC cycles: " << gc_count << std::endl;
+    std::cout << "Objects alive: " << heap.objectCount() << std::endl;
+    std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
+
+    for (BaseType* t : allTypes) {
+        if (auto* pt = dynamic_cast<Type*>(t)) {
+            for (Field* f : pt->fields) {
+                delete f;
+            }
+        }
+        delete t;
+    }
+
+    return 0;
 }

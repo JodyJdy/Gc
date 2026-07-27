@@ -18,14 +18,19 @@ size_t Field::space() const {
     return type < TYPE_NUM ? SPACES[type] : 0;
 }
 
-size_t Type::space() const {
-    size_t total = 0;
-    for (const Field* field : fields) {
-        if (field != nullptr) {
-            total += field->space();
+void Type::computeOffsets() {
+    fieldOffsets.resize(fields.size());
+    cachedSpace = 0;
+    for (size_t i = 0; i < fields.size(); ++i) {
+        fieldOffsets[i] = cachedSpace;
+        if (fields[i] != nullptr) {
+            cachedSpace += fields[i]->space();
         }
     }
-    return total;
+}
+
+size_t Type::space() const {
+    return cachedSpace;
 }
 
 size_t ArrayType::space() const {

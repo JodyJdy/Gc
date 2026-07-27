@@ -9,6 +9,6 @@ int randomRange(int n)
     }
     static std::random_device rd;
     static std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dist(0, n - 1);
+    std::uniform_int_distribution dist(0, n - 1);
     return dist(gen);
 }

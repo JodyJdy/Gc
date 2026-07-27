@@ -5,7 +5,6 @@
 #include "type.h"
 #include "object.h"
 #include <vector>
-#include <cassert>
 #include <iostream>
 #include <random>
 #include <iomanip>
@@ -14,6 +13,8 @@
 #include <functional>
 #include <mutex>
 #include <condition_variable>
+#include <sstream>
+#include <string>
 
 // 带权重随机数生成器
 class WeightRandom
@@ -28,13 +29,11 @@ public:
     {
         items = vals;
         int sum = 0;
-        // 计算前缀和
         for (int w : weights)
         {
             sum += w;
             prefixSum.push_back(sum);
         }
-        // 随机种子：用随机设备初始化，避免固定序列
         std::random_device rd;
         rng.seed(rd());
     }
@@ -63,7 +62,6 @@ public:
 
 int randomRange(int n);
 
-// 当Frame中对象数量大于MAX_FRAME_SIZE时，应该重新创建一个Frame，避免对象stack元素地址发生变化
 #define MAX_FRAME_SIZE 20
 
 struct Frame
@@ -72,23 +70,31 @@ struct Frame
     Frame *next = nullptr;
     std::vector<Object *> stack;
 
-    Frame(Frame *prev) : prev(prev)
+    explicit Frame(Frame *prev) : prev(prev)
     {
         stack.reserve(MAX_FRAME_SIZE);
     }
 };
 
-namespace
+enum Mutator_Action
 {
-    enum Mutator_Action
-    {
-        ALLOC_OBJ,
-        READ_OBJ,
-        WRITE_OBJ,
-        CREATE_FRAME,
-        DELETE_FRAME,
-    };
+    ALLOC_OBJ,
+    READ_OBJ,
+    WRITE_OBJ,
+    CREATE_FRAME,
+    DELETE_FRAME,
 };
+
+inline const char* actionName(int action) {
+    switch (action) {
+        case ALLOC_OBJ:    return "ALLOC";
+        case READ_OBJ:     return "READ";
+        case WRITE_OBJ:    return "WRITE";
+        case CREATE_FRAME: return "NEW_FRAME";
+        case DELETE_FRAME: return "DEL_FRAME";
+        default:           return "UNKNOWN";
+    }
+}
 
 // 用于停止所有的Mutator
 struct STWController
@@ -104,77 +110,87 @@ struct STWController
 
 #define SLEEP_MS 100
 
+#define MUTATOR_LOG_VERBOSE
+
+struct MutatorLogger {
+    static std::mutex& coutMtx() {
+        static std::mutex m;
+        return m;
+    }
+};
+
+#define MUTATOR_LOG(id, msg) do {                                    \
+    std::lock_guard<std::mutex> _l(MutatorLogger::coutMtx());        \
+    std::cout << "[Mutator " << (id) << "] " << msg << std::endl;    \
+} while (0)
+
 struct Mutator
 {
-public:
+    size_t id = 0;
     Frame *frame = nullptr;
     STWController &ctrl;
-    Mutator(STWController &ctrl) : ctrl(ctrl)
+
+    explicit Mutator(STWController &ctrl, const size_t id = 0) : ctrl(ctrl), id(id)
     {
     }
 
     std::function<Object *()> alloc = nullptr;
-    // xxx =src
     std::function<void(Object *)> read_barrier = nullptr;
-    // src[index] = field
     std::function<void(Object *, size_t, Object *)> write_barrier = nullptr;
 
     void create_frame()
     {
         if (frame && frame->stack.size() < MAX_FRAME_SIZE / 2)
         {
-            std::cout << "create frame fail" << std::endl;
             return;
         }
-        std::cout << "create frame" << std::endl;
-        Frame *new_f = new Frame(frame);
+        const auto new_f = new Frame(frame);
         if(frame){
             frame->next = new_f;
         }
         frame = new_f;
+#ifdef MUTATOR_LOG_VERBOSE
+        MUTATOR_LOG(id, "create frame (stack.cap=" << frame->stack.capacity() << ")");
+#endif
     }
 
     void delete_frame()
     {
-        if (frame && frame->stack.size() < MAX_FRAME_SIZE / 2)
+        if (!frame || !frame->prev || frame->stack.size() >= MAX_FRAME_SIZE / 2)
         {
-            std::cout << "delete frame fail" << std::endl;
             return;
         }
-        std::cout << "delete frame" << std::endl;
         Frame *delete_f = frame;
-        if(frame->prev){
-            frame->prev->next = nullptr;
-        }
+        frame->prev->next = nullptr;
         frame = frame->prev;
         delete delete_f;
+#ifdef MUTATOR_LOG_VERBOSE
+        MUTATOR_LOG(id, "delete frame");
+#endif
     }
-    void read_frame()
-    {
+
+    void read_frame() {
         if (!frame || frame->stack.empty() || !read_barrier)
         {
             return;
         }
-        // 随机的选择一个
-        std::cout << frame->stack.size();
-        int pick = randomRange(frame->stack.size());
+        const int pick = randomRange(frame->stack.size());
+#ifdef MUTATOR_LOG_VERBOSE
+        MUTATOR_LOG(id, "read frame[" << pick << "/" << frame->stack.size() << "]");
+#endif
         read_barrier(frame->stack[pick]);
     }
-    void write_frame()
-    {
+
+    void write_frame() {
         if (!frame || frame->stack.empty())
         {
             return;
         }
-        // 这里写入的都是指针类型
-        // 要更新的对象
-        std::cout << frame->stack.size() << std::endl;
-        int src = randomRange(frame->stack.size());
-        int index;
+        const int src = randomRange(frame->stack.size());
+        int index = 0;
         BaseType *type = frame->stack[src]->type;
         if (auto *t1 = dynamic_cast<Type *>(type))
         {
-            std::cout << t1->fields.size() << std::endl;
             index = randomRange(t1->fields.size());
             do
             {
@@ -185,12 +201,14 @@ public:
                 index = (index + 1) % t1->fields.size();
             } while (true);
         }
-        else if (auto *t2 = dynamic_cast<ArrayType *>(type))
+        else if (const auto *t2 = dynamic_cast<ArrayType *>(type))
         {
             index = randomRange(t2->length);
         }
-        // 写入内容
-        int dst = randomRange(frame->stack.size());
+        const int dst = randomRange(frame->stack.size());
+#ifdef MUTATOR_LOG_VERBOSE
+        MUTATOR_LOG(id, "write src=" << src << " field=" << index << " dst=" << dst);
+#endif
         write_barrier(frame->stack[src], index, frame->stack[dst]);
     }
 
@@ -204,52 +222,47 @@ public:
         {
             this->create_frame();
         }
-        this->frame->stack.push_back(alloc());
+        Object* obj = alloc();
+        if (obj) {
+            this->frame->stack.push_back(obj);
+#ifdef MUTATOR_LOG_VERBOSE
+            MUTATOR_LOG(id, "alloc " << (obj->type ? obj->type->name : "?")
+                          << " (stack.size=" << this->frame->stack.size() << ")");
+#endif
+        } else {
+            MUTATOR_LOG(id, "alloc FAILED: heap exhausted");
+        }
     }
 
     void stop_the_world()
     {
-
         std::unique_lock<std::mutex> lock(ctrl.mtx);
-
         if (!ctrl.stop_requested)
         {
             return;
         }
-
         ctrl.stopped_count++;
-
-        // 全部mutator都停止下来了，通知控制线程
         if (ctrl.stopped_count == ctrl.total_mutators)
         {
             ctrl.all_stopped.notify_one();
         }
-
-        // 等待唤醒
-        ctrl.stw.wait(lock, [this]
-                      { return !ctrl.stop_requested; });
+        ctrl.stw.wait(lock, [this] { return !ctrl.stop_requested; });
     }
 
     void run()
     {
-
         const std::vector<int> actions{ALLOC_OBJ, READ_OBJ, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
-        // 设置不同行为的权重
         const std::vector<int> weights{20, 35, 35, 5, 5};
-
         WeightRandom action_generator(actions, weights);
 
+        MUTATOR_LOG(id, "started");
         while (true)
         {
             int action = action_generator.next();
-
-            std::cout << "run!!!!" << std::endl;
             if (!this->frame)
             {
-                std::cout << "createcreate" << std::endl;
                 this->create_frame();
             }
-
             switch (action)
             {
             case ALLOC_OBJ:
@@ -270,6 +283,9 @@ public:
             default:
                 break;
             }
+#ifdef MUTATOR_LOG_VERBOSE
+            MUTATOR_LOG(id, "tick action=" << actionName(action));
+#endif
             stop_the_world();
             std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_MS));
         }
@@ -279,56 +295,67 @@ public:
 class MutatorManager
 {
 public:
-    explicit MutatorManager(size_t num_mutators, std::function<Object *()> alloc = nullptr, std::function<void(Object *)> read_barrier = nullptr,
-                            std::function<void(Object *, size_t, Object *)> write_barrier = nullptr)
-        : controller{}
+    std::vector<Mutator> mutators;
+    explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<void(Object *)> &read_barrier = nullptr,
+                            const std::function<void(Object *, size_t, Object *)> &write_barrier = nullptr)
     {
         controller.total_mutators = num_mutators;
-
+        mutators.reserve(num_mutators);
         for (size_t i = 0; i < num_mutators; ++i)
         {
-            Mutator m(controller);
-            m.alloc = alloc;
-            m.read_barrier = read_barrier;
-            m.write_barrier = write_barrier;
-            mutators.push_back(std::move(m));
+            mutators.emplace_back(controller, i);
+            mutators.back().alloc = alloc;
+            mutators.back().read_barrier = read_barrier;
+            mutators.back().write_barrier = write_barrier;
         }
     }
 
     void start()
     {
+        {
+            std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
+            std::cout << "[MutatorManager] starting " << mutators.size() << " mutator(s)" << std::endl;
+        }
         for (auto &m : mutators)
         {
-            threads.emplace_back([&m]
-                                 { m.run(); });
+            threads.emplace_back([&m] { m.run(); });
         }
     }
 
     void stop_the_world()
     {
-        std::unique_lock<std::mutex> lock(controller.mtx);
-
-        // 1. 发起 STW
+        std::unique_lock lock(controller.mtx);
+        {
+            std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
+            std::cout << "[MutatorManager] STW: pausing " << controller.total_mutators << " mutator(s)" << std::endl;
+        }
         controller.stop_requested = true;
         controller.stopped_count = 0;
-
-        // 2. 等待所有 Mutator 停下
         controller.all_stopped.wait(lock, [this]
                                     { return controller.stopped_count == controller.total_mutators; });
+        {
+            std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
+            std::cout << "[MutatorManager] STW: all paused" << std::endl;
+        }
     }
+
     void resume_all()
     {
-        std::unique_lock<std::mutex> lock(controller.mtx);
+        std::unique_lock lock(controller.mtx);
         controller.stop_requested = false;
         controller.stw.notify_all();
+        {
+            std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
+            std::cout << "[MutatorManager] STW: resuming all mutator(s)" << std::endl;
+        }
     }
+
     void stop_all(){
         resume_all();
     }
 
 private:
     STWController controller;
-    std::vector<Mutator> mutators;
     std::vector<std::thread> threads;
 };
 

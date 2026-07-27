@@ -3,9 +3,13 @@ project(Gc)
 
 set(CMAKE_CXX_STANDARD 17)
 
-add_executable(Gc main.cpp
-        include/object.h include/type.h
-        src/type.cpp
-        src/object.cpp
+file(GLOB SRC_FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+)
+file(GLOB INCLUDE_FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
 )
 
+add_executable(Gc main.cpp ${SRC_FILES} ${INCLUDE_FILES}
+       )
+target_include_directories(Gc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
