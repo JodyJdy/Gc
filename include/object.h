@@ -18,6 +18,36 @@ struct GcValue {
         int64_t i64;
         void* obj;
     }value;
+    GcValue(){}
+
+    GcValue(bool b){
+        value.b = b;
+        type = BOOL;
+    }
+    GcValue(char c){
+        value.c = c;
+        type = CHAR;
+    }
+    GcValue(int8_t i8){
+        value.i8 = i8;
+        type = INT_8;
+    }
+    GcValue(int16_t i16){
+        value.i16 = i16;
+        type = INT_16;
+    }
+    GcValue(int32_t i32){
+        value.i32 = i32;
+        type = INT_32;
+    }
+    GcValue(int64_t i64){
+        value.i64 = i64;
+        type = INT_64;
+    }
+    GcValue(void* obj){
+        value.obj = obj;
+        type = OBJECT;
+    }
 };
 
 enum class ObjectColor : uint8_t {
