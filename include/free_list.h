@@ -2,6 +2,7 @@
 #define GC_FREE_LIST_H
 
 #include <cstddef>
+#include <vector>
 
 struct FreeBlock {
     char* start;
@@ -23,7 +24,14 @@ public:
 
     void deallocate(void* ptr, size_t size, size_t alignment);
 
-    void coalesce();
+    //合并FreeList
+    void coalesce() const;
+
+    /**
+     * 获取heapStart -> heapEnd中被占用的区域
+     * @return
+     */
+    std::vector<std::pair<char*, char*>> usedRanges(char* heapStart,char* heapEnd) const;
 
     [[nodiscard]] FreeBlock* head() const { return freeList; }
 

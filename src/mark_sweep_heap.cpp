@@ -1,8 +1,9 @@
 #include "../include/mark_sweep_heap.h"
 #include <cstring>
 #include <iostream>
+#include <vector>
 
-MarkSweepHeap::MarkSweepHeap(size_t heapSize) {
+MarkSweepHeap::MarkSweepHeap(const size_t heapSize) {
     totalSize = heapSize;
     heapStart = new char[heapSize];
     heapEnd = heapStart + heapSize;
@@ -16,21 +17,28 @@ MarkSweepHeap::~MarkSweepHeap() {
 
 template <typename Visitor>
 void MarkSweepHeap::walkHeap(Visitor visitor) const {
-    char* cursor = heapStart;
     constexpr size_t align = OBJECT_ALIGNMENT;
-    while (cursor < heapEnd) {
-        const auto addr = reinterpret_cast<uintptr_t>(cursor);
-        const size_t padding = (align - (addr % align)) % align;
-        cursor += padding;
-        if (cursor >= heapEnd) {
-            break;
-        }
-        if (auto* obj = reinterpret_cast<Object*>(cursor); obj->type != nullptr) {
-            const size_t sz = objectSize(obj->type);
-            visitor(obj);
-            cursor += sz;
-        } else {
-            cursor += align;
+
+    const std::vector<std::pair<char*, char*>> usedRanges = freeList.usedRanges(heapStart,heapEnd);
+
+    for (auto& range : usedRanges) {
+        char* start = range.first;
+        char* end = range.second;
+        char* cursor = start;
+        while (cursor < end) {
+            const auto addr = reinterpret_cast<uintptr_t>(cursor);
+            const size_t padding = (align - (addr % align)) % align;
+            cursor += padding;
+            if (cursor >= end) {
+                break;
+            }
+            if (auto* obj = reinterpret_cast<Object*>(cursor); obj->type != nullptr) {
+                const size_t sz = objectSize(obj->type);
+                visitor(obj);
+                cursor += sz;
+            } else {
+                cursor += align;
+            }
         }
     }
 }
@@ -45,7 +53,7 @@ Object* MarkSweepHeap::allocate(BaseType* type) {
 }
 
 bool MarkSweepHeap::isInHeap(const void* ptr) const {
-    const char* p = static_cast<const char*>(ptr);
+    const auto p = static_cast<const char*>(ptr);
     return p >= heapStart && p < heapEnd;
 }
 
@@ -53,6 +61,7 @@ void MarkSweepHeap::markObject(Object* obj) {
     if (obj == nullptr || !isInHeap(obj)) {
         return;
     }
+    //如果是黑色的直接忽略，不在迭代，防止递归
     if (obj->color == ObjectColor::BLACK) {
         return;
     }
@@ -61,22 +70,19 @@ void MarkSweepHeap::markObject(Object* obj) {
     if (type == nullptr || type == SELF_TYPE) {
         return;
     }
-    if (auto* t = dynamic_cast<Type*>(type)) {
+    if (const auto* t = dynamic_cast<Type*>(type)) {
         for (size_t i = 0; i < t->fields.size(); ++i) {
-            Field* f = t->fields[i];
-            if (f == nullptr || f->storageType != POINTER) {
+            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
                 continue;
             }
-            GcValue v = read_field(obj, i);
-            if (v.type == OBJECT) {
+            if (const GcValue v = read_field(obj, i); v.type == OBJECT) {
                 markObject(static_cast<Object*>(v.value.obj));
             }
         }
-    } else if (auto* a = dynamic_cast<ArrayType*>(type)) {
+    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
         if (a->elementStorageType == POINTER) {
             for (uint32_t i = 0; i < a->length; ++i) {
-                GcValue v = read_item(obj, i);
-                if (v.type == OBJECT) {
+                if (const GcValue v = read_item(obj, i); v.type == OBJECT) {
                     markObject(static_cast<Object*>(v.value.obj));
                 }
             }
@@ -86,7 +92,7 @@ void MarkSweepHeap::markObject(Object* obj) {
 
 void MarkSweepHeap::markPhase(const MutatorManager& manager) {
     for (auto& m : manager.mutators) {
-        for (Frame* f = m.frame; f != nullptr; f = f->prev) {
+        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
             for (Object* obj : f->stack) {
                 markObject(obj);
             }
@@ -100,6 +106,7 @@ void MarkSweepHeap::sweepPhase() {
             obj->~Object();
             const size_t size = objectSize(obj->type);
             freeList.deallocate(obj, size, OBJECT_ALIGNMENT);
+            //内存区域清0，堆解析时跳过该区域
             std::memset(obj, 0, size);
         } else {
             obj->color = ObjectColor::WHITE;
@@ -124,7 +131,7 @@ void MarkSweepHeap::collect(MutatorManager& manager) {
 
 size_t MarkSweepHeap::usedBytes() const {
     size_t used = 0;
-    walkHeap([&used](Object* obj) {
+    walkHeap([&used](const Object* obj) {
         used += objectSize(obj->type);
     });
     return used;

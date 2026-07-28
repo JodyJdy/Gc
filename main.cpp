@@ -69,7 +69,7 @@ int main() {
         return obj;
     };
 
-    auto read_barrier = [](Object*) {};
+    auto read_barrier = [](Object* obj) {return obj;};
     auto write_barrier = [](Object* src, size_t index, Object* dst) {
         if (src == nullptr) return;
         BaseType* type = src->type;

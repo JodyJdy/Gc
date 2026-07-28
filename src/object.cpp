@@ -28,17 +28,20 @@ void initializeFieldData(char* data, const Field& field) {
     }
 }
 
+size_t arrayElementSize(const ArrayType& arrayType) {
+    if (arrayType.elementStorageType == POINTER) {
+        return POINTER_SIZE;
+    }
+    if (arrayType.elementType == OBJECT) {
+        return arrayType.elementObjectType != nullptr &&
+                       arrayType.elementObjectType != SELF_TYPE
+                   ? arrayType.elementObjectType->space()
+                   : 0;
+    }
+    return arrayType.elementType < TYPE_NUM ? SPACES[arrayType.elementType] : 0;
+}
 void initializeArrayData(char* data, const ArrayType& arrayType) {
-    const size_t elementSize = arrayType.elementStorageType == POINTER
-                                   ? POINTER_SIZE
-                                   : arrayType.elementType == OBJECT
-                                         ? (arrayType.elementObjectType != nullptr &&
-                                            arrayType.elementObjectType != SELF_TYPE
-                                                ? arrayType.elementObjectType->space()
-                                                : 0)
-                                         : arrayType.elementType < TYPE_NUM
-                                               ? SPACES[arrayType.elementType]
-                                               : 0;
+    const size_t elementSize = arrayElementSize(arrayType);
 
     for (uint32_t index = 0; index < arrayType.length; ++index) {
         char* element = data + index * elementSize;
@@ -59,8 +62,7 @@ void initializeTypeData(char* data, const BaseType* type) {
 
     if (const auto* objectType = dynamic_cast<const Type*>(type)) {
         for (size_t i = 0; i < objectType->fields.size(); ++i) {
-            const Field* field = objectType->fields[i];
-            if (field != nullptr) {
+            if (const Field* field = objectType->fields[i]; field != nullptr) {
                 initializeFieldData(data + objectType->fieldOffsets[i], *field);
             }
         }
@@ -115,27 +117,14 @@ struct ItemLocation {
     char* address;
 };
 
-size_t arrayElementSpace(const ArrayType& arrayType) {
-    if (arrayType.elementStorageType == POINTER) {
-        return POINTER_SIZE;
-    }
-    if (arrayType.elementType == OBJECT) {
-        return arrayType.elementObjectType != nullptr &&
-                       arrayType.elementObjectType != SELF_TYPE
-                   ? arrayType.elementObjectType->space()
-                   : 0;
-    }
-    return arrayType.elementType < TYPE_NUM ? SPACES[arrayType.elementType] : 0;
-}
-
-ItemLocation locateItem(Object* object, size_t index) {
+ItemLocation locateItem(Object* object, const size_t index) {
     const auto* arrayType = object != nullptr
                                 ? dynamic_cast<const ArrayType*>(object->type)
                                 : nullptr;
     if (arrayType == nullptr || index >= arrayType->length) {
         throw std::out_of_range("Invalid array item index");
     }
-    return {arrayType, objectData(object) + index * arrayElementSpace(*arrayType)};
+    return {arrayType, objectData(object) + index * arrayElementSize(*arrayType)};
 }
 
 void checkValueType(const GcValue& value, uint8_t expectedType) {
@@ -144,7 +133,7 @@ void checkValueType(const GcValue& value, uint8_t expectedType) {
     }
 }
 
-void writeValue(char* address, uint8_t type, uint8_t storageType,
+void writeValue(char* address, const uint8_t type, const uint8_t storageType,
                 const BaseType* objectType, const GcValue& value) {
     checkValueType(value, type);
     if (storageType == POINTER) {
@@ -303,7 +292,7 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
         output << '}';
     } else if (const auto* arrayType = dynamic_cast<const ArrayType*>(type)) {
         output << arrayType->name << '[';
-        const size_t itemSpace = arrayElementSpace(*arrayType);
+        const size_t itemSpace = arrayElementSize(*arrayType);
         for (uint32_t index = 0; index < arrayType->length; ++index) {
             if (index != 0) {
                 output << ", ";

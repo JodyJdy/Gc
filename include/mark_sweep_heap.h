@@ -32,7 +32,6 @@ private:
     void markPhase(const MutatorManager& manager);
     void markObject(Object* obj);
     void sweepPhase();
-    void resetColors();
 
     [[nodiscard]] bool isInHeap(const void* ptr) const;
 

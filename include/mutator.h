@@ -7,7 +7,6 @@
 #include <vector>
 #include <iostream>
 #include <random>
-#include <iomanip>
 #include <thread>
 #include <chrono>
 #include <functional>
@@ -29,7 +28,7 @@ public:
     {
         items = vals;
         int sum = 0;
-        for (int w : weights)
+        for (const int w : weights)
         {
             sum += w;
             prefixSum.push_back(sum);
@@ -86,7 +85,7 @@ enum Mutator_Action
     DELETE_FRAME,
 };
 
-inline const char* actionName(int action) {
+inline const char* actionName(const int action) {
     switch (action) {
         case ALLOC_OBJ:    return "ALLOC";
         case DELETE_OBJ:   return "DELETE";
@@ -171,7 +170,7 @@ struct Mutator
 #endif
     }
 
-    void read_obj() {
+    void read_obj() const {
         if (!frame || frame->stack.empty() || !read_barrier)
         {
             return;
@@ -183,7 +182,7 @@ struct Mutator
        frame->stack[pick] = read_barrier(frame->stack[pick]);
     }
 
-    void write_obj() {
+    void write_obj() const {
         if (!frame || frame->stack.empty())
         {
             return;
@@ -194,7 +193,7 @@ struct Mutator
             return;
         }
         BaseType *type = frame->stack[src]->type;
-        if (auto *t1 = dynamic_cast<Type *>(type))
+        if (const auto *t1 = dynamic_cast<Type *>(type))
         {
             index = randomRange(t1->fields.size());
             do
@@ -252,11 +251,9 @@ struct Mutator
         MUTATOR_LOG(id, "delete obj[" << pick << "/" << frame->stack.size() << "]");
 #endif
         frame->stack[pick] = nullptr;
-        std::cout << "delete succ" << std::endl;
     }
 
-    void stop_the_world()
-    {
+    void stop_the_world() const {
         std::unique_lock<std::mutex> lock(ctrl.mtx);
         if (!ctrl.stop_requested)
         {
@@ -279,7 +276,7 @@ struct Mutator
         MUTATOR_LOG(id, "started");
         while (true)
         {
-            int action = action_generator.next();
+            const int action = action_generator.next();
             if (!this->frame)
             {
                 this->create_frame();
