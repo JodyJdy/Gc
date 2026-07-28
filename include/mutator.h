@@ -79,6 +79,7 @@ struct Frame
 enum Mutator_Action
 {
     ALLOC_OBJ,
+    DELETE_OBJ,
     READ_OBJ,
     WRITE_OBJ,
     CREATE_FRAME,
@@ -88,6 +89,7 @@ enum Mutator_Action
 inline const char* actionName(int action) {
     switch (action) {
         case ALLOC_OBJ:    return "ALLOC";
+        case DELETE_OBJ:   return "DELETE";
         case READ_OBJ:     return "READ";
         case WRITE_OBJ:    return "WRITE";
         case CREATE_FRAME: return "NEW_FRAME";
@@ -108,7 +110,7 @@ struct STWController
     size_t total_mutators = 0;
 };
 
-#define SLEEP_MS 100
+#define SLEEP_MS 200
 
 #define MUTATOR_LOG_VERBOSE
 
@@ -135,7 +137,7 @@ struct Mutator
     }
 
     std::function<Object *()> alloc = nullptr;
-    std::function<void(Object *)> read_barrier = nullptr;
+    std::function<Object * (Object *)> read_barrier = nullptr;
     std::function<void(Object *, size_t, Object *)> write_barrier = nullptr;
 
     void create_frame()
@@ -169,7 +171,7 @@ struct Mutator
 #endif
     }
 
-    void read_frame() {
+    void read_obj() {
         if (!frame || frame->stack.empty() || !read_barrier)
         {
             return;
@@ -178,16 +180,19 @@ struct Mutator
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "read frame[" << pick << "/" << frame->stack.size() << "]");
 #endif
-        read_barrier(frame->stack[pick]);
+       frame->stack[pick] = read_barrier(frame->stack[pick]);
     }
 
-    void write_frame() {
+    void write_obj() {
         if (!frame || frame->stack.empty())
         {
             return;
         }
         const int src = randomRange(frame->stack.size());
         int index = 0;
+        if(!frame->stack[src]){
+            return;
+        }
         BaseType *type = frame->stack[src]->type;
         if (auto *t1 = dynamic_cast<Type *>(type))
         {
@@ -212,8 +217,7 @@ struct Mutator
         write_barrier(frame->stack[src], index, frame->stack[dst]);
     }
 
-    void alloc_obj()
-    {
+    void add_obj(Object* obj){
         if (!frame)
         {
             this->create_frame();
@@ -222,9 +226,14 @@ struct Mutator
         {
             this->create_frame();
         }
+        this->frame->stack.push_back(obj);
+    }
+
+    void alloc_obj()
+    {
         Object* obj = alloc();
         if (obj) {
-            this->frame->stack.push_back(obj);
+            add_obj(obj);
 #ifdef MUTATOR_LOG_VERBOSE
             MUTATOR_LOG(id, "alloc " << (obj->type ? obj->type->name : "?")
                           << " (stack.size=" << this->frame->stack.size() << ")");
@@ -232,6 +241,18 @@ struct Mutator
         } else {
             MUTATOR_LOG(id, "alloc FAILED: heap exhausted");
         }
+    }
+    void delete_obj(){
+        if (!frame || frame->stack.empty())
+        {
+            return;
+        }
+        const int pick = randomRange(frame->stack.size());
+#ifdef MUTATOR_LOG_VERBOSE
+        MUTATOR_LOG(id, "delete obj[" << pick << "/" << frame->stack.size() << "]");
+#endif
+        frame->stack[pick] = nullptr;
+        std::cout << "delete succ" << std::endl;
     }
 
     void stop_the_world()
@@ -251,8 +272,8 @@ struct Mutator
 
     void run()
     {
-        const std::vector<int> actions{ALLOC_OBJ, READ_OBJ, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
-        const std::vector<int> weights{20, 35, 35, 5, 5};
+        const std::vector<int> actions{ALLOC_OBJ,DELETE_OBJ, READ_OBJ, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
+        const std::vector<int> weights{25,20,25, 25, 5, 5};
         WeightRandom action_generator(actions, weights);
 
         MUTATOR_LOG(id, "started");
@@ -268,11 +289,14 @@ struct Mutator
             case ALLOC_OBJ:
                 this->alloc_obj();
                 break;
+            case DELETE_OBJ:
+                this->delete_obj();
+                break;
             case READ_OBJ:
-                this->read_frame();
+                this->read_obj();
                 break;
             case WRITE_OBJ:
-                this->write_frame();
+                this->write_obj();
                 break;
             case CREATE_FRAME:
                 this->create_frame();
@@ -296,7 +320,7 @@ class MutatorManager
 {
 public:
     std::vector<Mutator> mutators;
-    explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<void(Object *)> &read_barrier = nullptr,
+    explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<Object *(Object *)> &read_barrier = nullptr,
                             const std::function<void(Object *, size_t, Object *)> &write_barrier = nullptr)
     {
         controller.total_mutators = num_mutators;
