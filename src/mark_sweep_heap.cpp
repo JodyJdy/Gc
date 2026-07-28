@@ -100,6 +100,7 @@ void MarkSweepHeap::sweepPhase() {
             obj->~Object();
             const size_t size = objectSize(obj->type);
             freeList.deallocate(obj, size, OBJECT_ALIGNMENT);
+            std::memset(obj, 0, size);
         } else {
             obj->color = ObjectColor::WHITE;
         }
@@ -107,18 +108,12 @@ void MarkSweepHeap::sweepPhase() {
     freeList.coalesce();
 }
 
-void MarkSweepHeap::resetColors() {
-    walkHeap([](Object* obj) {
-        obj->color = ObjectColor::WHITE;
-    });
-}
 
 void MarkSweepHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkSweep] Collecting... used=" << usedBytes()
               << "/" << totalSize << " objects=" << objectCount() << std::endl;
 
     manager.stop_the_world();
-    resetColors();
     markPhase(manager);
     sweepPhase();
 
