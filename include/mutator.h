@@ -103,9 +103,11 @@ struct STWController
     std::mutex mtx;
     std::condition_variable stw;
     std::condition_variable all_stopped;
+    std::condition_variable all_start;
 
     bool stop_requested = false;
     size_t stopped_count = 0;
+    size_t start_count = 0;
     size_t total_mutators = 0;
 };
 
@@ -254,17 +256,28 @@ struct Mutator
     }
 
     void stop_the_world() const {
+        if (!ctrl.stop_requested)
+        {
+            return;
+        }
         std::unique_lock<std::mutex> lock(ctrl.mtx);
         if (!ctrl.stop_requested)
         {
             return;
         }
         ctrl.stopped_count++;
+        //所有Mutator全部停止
         if (ctrl.stopped_count == ctrl.total_mutators)
         {
             ctrl.all_stopped.notify_one();
         }
         ctrl.stw.wait(lock, [this] { return !ctrl.stop_requested; });
+        ctrl.start_count++;
+        //所有Mutator全部启动
+        if(ctrl.start_count == ctrl.total_mutators){
+            ctrl.all_start.notify_one();
+        }
+
     }
 
     void run()
@@ -352,6 +365,7 @@ public:
         }
         controller.stop_requested = true;
         controller.stopped_count = 0;
+        controller.start_count = 0;
         controller.all_stopped.wait(lock, [this]
                                     { return controller.stopped_count == controller.total_mutators; });
         {
@@ -365,6 +379,9 @@ public:
         std::unique_lock lock(controller.mtx);
         controller.stop_requested = false;
         controller.stw.notify_all();
+        //等待所有Mutator都启动后才能执行后续操作
+        controller.all_start.wait(lock, [this]
+                                    { return controller.start_count == controller.total_mutators; });
         {
             std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
             std::cout << "[MutatorManager] STW: resuming all mutator(s)" << std::endl;
