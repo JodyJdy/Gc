@@ -14,6 +14,8 @@
 // 计算地址对齐需要填充的尺寸
 #define ADDR_PADDING(addr)  (OBJECT_ALIGNMENT - ((addr) % OBJECT_ALIGNMENT)) % OBJECT_ALIGNMENT
 
+class  Object;
+
 struct GcValue {
     uint8_t type;
     union {
@@ -61,6 +63,10 @@ struct GcValue {
         value.obj = obj;
         type = OBJECT;
     }
+    explicit GcValue(Object* obj) {
+        value.obj = obj;
+        type = OBJECT;
+    }
 };
 
 enum class ObjectColor : uint8_t {
@@ -95,10 +101,13 @@ inline constexpr auto NULL_POINTER = nullptr;
 [[nodiscard]] char* objectData(Object* object);
 [[nodiscard]] const char* objectData(const Object* object);
 Object* initializeObject(void* memory, BaseType* type);
-
+Object** field_address(Object* obj,size_t index);
+//写入一个指针对象，例如 obj->field = val, array[i] = val
+void write_pointer(Object** ref,Object *val);
 void write_field(Object* obj, size_t index, GcValue gc);
 [[nodiscard]] GcValue read_field(Object* obj, size_t index);
 void write_item(Object* obj, size_t index, GcValue gc);
+Object** item_address(Object* array,size_t index);
 [[nodiscard]] GcValue read_item(Object* obj, size_t index);
 
 #endif //GC_OBJECT_H

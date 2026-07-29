@@ -36,7 +36,7 @@ private:
 
     void markPhase(const MutatorManager& manager);
     void markObject(Object* obj);
-    void copyPhase();
+    void copyPhase() const;
 
     [[nodiscard]] bool isInHeap(const void* ptr) const;
 

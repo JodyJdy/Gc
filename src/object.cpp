@@ -315,6 +315,15 @@ void write_field(Object* obj, const size_t index, const GcValue gc) {
                field->objectType, gc);
 }
 
+Object** field_address(Object* obj, const size_t index) {
+    const auto [_, address] = locateField(obj, index);
+    return reinterpret_cast<Object **>(address);
+}
+
+void write_pointer(Object** ref,Object *val){
+    *ref = val;
+}
+
 GcValue read_field(Object* obj, const size_t index) {
     const auto [field, address] = locateField(obj, index);
     return readValue(address, field->type,
@@ -328,6 +337,10 @@ void write_item(Object* obj, const size_t index, const GcValue gc) {
                arrayType->elementObjectType, gc);
 }
 
+Object** item_address(Object* array, const size_t index) {
+    const auto [_, address] = locateItem(array, index);
+    return reinterpret_cast<Object **>(address);
+}
 GcValue read_item(Object* obj, const size_t index) {
     const auto [arrayType, address] = locateItem(obj, index);
     return readValue(address, arrayType->elementType,

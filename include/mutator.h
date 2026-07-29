@@ -79,7 +79,9 @@ enum Mutator_Action
 {
     ALLOC_OBJ,
     DELETE_OBJ,
+    READ_OBJ_FIELD,
     READ_OBJ,
+    WRITE_OBJ_FIELD,
     WRITE_OBJ,
     CREATE_FRAME,
     DELETE_FRAME,
@@ -122,6 +124,11 @@ struct MutatorLogger {
     }
 };
 
+/**
+ *从 对象/数组 随机的选取一个 可以写入对象的field
+ */
+Object** pick_random_field(Object* obj);
+
 #define MUTATOR_LOG(id, msg) do {                                    \
     std::lock_guard<std::mutex> _l(MutatorLogger::coutMtx());        \
     std::cout << "[Mutator " << (id) << "] " << msg << std::endl;    \
@@ -138,8 +145,8 @@ struct Mutator
     }
 
     std::function<Object *()> alloc = nullptr;
-    std::function<Object * (Object *)> read_barrier = nullptr;
-    std::function<void(Object *, size_t, Object *)> write_barrier = nullptr;
+    std::function<void (Object **)> read_barrier = nullptr;
+    std::function<void(Object **,Object *)> write_barrier = nullptr;
 
     void create_frame()
     {
@@ -178,10 +185,23 @@ struct Mutator
             return;
         }
         const int pick = randomRange(frame->stack.size());
-#ifdef MUTATOR_LOG_VERBOSE
-        MUTATOR_LOG(id, "read frame[" << pick << "/" << frame->stack.size() << "]");
-#endif
-       frame->stack[pick] = read_barrier(frame->stack[pick]);
+        #ifdef MUTATOR_LOG_VERBOSE
+            MUTATOR_LOG(id, "read stack[" << pick<<"] obj");
+        #endif
+       read_barrier(&frame->stack[pick]);
+    }
+
+    void read_obj_field()const {
+        if (!frame || frame->stack.empty() || !read_barrier)
+        {
+            return;
+        }
+        const int pick = randomRange(frame->stack.size());
+        Object** ref = pick_random_field(frame->stack[pick]);
+        #ifdef MUTATOR_LOG_VERBOSE
+            MUTATOR_LOG(id, "read stack[" << pick<<"] obj field");
+        #endif
+        read_barrier(ref);
     }
 
     void write_obj() const {
@@ -190,32 +210,31 @@ struct Mutator
             return;
         }
         const int src = randomRange(frame->stack.size());
-        int index = 0;
+        #ifdef MUTATOR_LOG_VERBOSE
+                MUTATOR_LOG(id, "write obj [" << src<<"]");
+        #endif
+        write_barrier(&frame->stack[src],alloc());
+    }
+
+    void write_obj_field() const {
+        if (!frame || frame->stack.empty())
+        {
+            return;
+        }
+        const int src = randomRange(frame->stack.size());
         if(!frame->stack[src]){
             return;
         }
-        BaseType *type = frame->stack[src]->type;
-        if (const auto *t1 = dynamic_cast<Type *>(type))
-        {
-            index = randomRange(t1->fields.size());
-            do
-            {
-                if (t1->fields[index]->storageType == POINTER)
-                {
-                    break;
-                }
-                index = (index + 1) % t1->fields.size();
-            } while (true);
-        }
-        else if (const auto *t2 = dynamic_cast<ArrayType *>(type))
-        {
-            index = randomRange(t2->length);
+        Object** ref = pick_random_field(frame->stack[src]);
+        if (!ref) {
+            std::cout << "为空" <<std::endl;
+            frame->stack[src]->print();
         }
         const int dst = randomRange(frame->stack.size());
 #ifdef MUTATOR_LOG_VERBOSE
-        MUTATOR_LOG(id, "write src=" << src << " field=" << index << " dst=" << dst);
+        MUTATOR_LOG(id, "write field [" << src << "] dst=" << dst);
 #endif
-        write_barrier(frame->stack[src], index, frame->stack[dst]);
+        write_barrier(ref, frame->stack[dst]);
     }
 
     void add_obj(Object* obj){
@@ -243,7 +262,7 @@ struct Mutator
             MUTATOR_LOG(id, "alloc FAILED: heap exhausted");
         }
     }
-    void delete_obj(){
+    void delete_obj() const {
         if (!frame || frame->stack.empty())
         {
             return;
@@ -282,8 +301,8 @@ struct Mutator
 
     void run()
     {
-        const std::vector<int> actions{ALLOC_OBJ,DELETE_OBJ, READ_OBJ, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
-        const std::vector<int> weights{25,20,25, 25, 5, 5};
+        const std::vector<int> actions{ALLOC_OBJ,DELETE_OBJ,READ_OBJ_FIELD, READ_OBJ,WRITE_OBJ_FIELD, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
+        const std::vector<int> weights{15,10,20,15,15,15,5, 5};
         WeightRandom action_generator(actions, weights);
 
         MUTATOR_LOG(id, "started");
@@ -302,11 +321,17 @@ struct Mutator
             case DELETE_OBJ:
                 this->delete_obj();
                 break;
+            case READ_OBJ_FIELD:
+                this->read_obj_field();
+                break;
             case READ_OBJ:
                 this->read_obj();
                 break;
             case WRITE_OBJ:
                 this->write_obj();
+                break;
+            case WRITE_OBJ_FIELD:
+                this->write_obj_field();
                 break;
             case CREATE_FRAME:
                 this->create_frame();
@@ -317,9 +342,6 @@ struct Mutator
             default:
                 break;
             }
-#ifdef MUTATOR_LOG_VERBOSE
-            MUTATOR_LOG(id, "tick action=" << actionName(action));
-#endif
             stop_the_world();
             std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_MS));
         }
@@ -330,8 +352,8 @@ class MutatorManager
 {
 public:
     std::vector<Mutator> mutators;
-    explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<Object *(Object *)> &read_barrier = nullptr,
-                            const std::function<void(Object *, size_t, Object *)> &write_barrier = nullptr)
+    explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<void (Object **)> &read_barrier = nullptr,
+                            const std::function<void(Object **, Object *)> &write_barrier = nullptr)
     {
         controller.total_mutators = num_mutators;
         mutators.reserve(num_mutators);

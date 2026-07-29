@@ -20,7 +20,7 @@ MarkCopyHeap::~MarkCopyHeap() {
 template <typename Visitor>
 void MarkCopyHeap::walkHeap(char* start,Visitor visitor) const {
     char* cursor = start;
-    char* end = start + semiSize;
+    const char* end = start + semiSize;
     while(cursor < end){
         const auto addr = reinterpret_cast<uintptr_t>(cursor);
         const size_t padding = ADDR_PADDING(addr);
@@ -44,7 +44,7 @@ Object* MarkCopyHeap::allocate(BaseType* type) {
         return nullptr;
     }
     //使用bump the pointer 分配内存
-    void* mem =(void*)(fromStart + allocSize); 
+    const auto mem =static_cast<void *>(fromStart + allocSize);
     allocSize+= size;
     return initializeObject(mem, type);
 }
@@ -123,10 +123,9 @@ static void fixHeap(Object* obj) {
                 continue;
             }
             if (const GcValue v = read_field(obj, i); v.type == OBJECT) {
-                Object* fi= static_cast<Object*>(v.value.obj);
                 //引用了from区域中的对象
-                if(fi && fi->forwarding){
-                    write_field(obj,i,GcValue((void*)fi->forwarding));
+                if(const Object* fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
+                    write_field(obj,i,GcValue(fi->forwarding));
                 }
             }
         }
@@ -134,10 +133,9 @@ static void fixHeap(Object* obj) {
         if (a->elementStorageType == POINTER) {
             for (uint32_t i = 0; i < a->length; ++i) {
                 if (const GcValue v = read_item(obj, i); v.type == OBJECT) {
-                    Object* fi= static_cast<Object*>(v.value.obj);
                     //引用了from区域中的对象
-                    if(fi && fi->forwarding){
-                        write_item(obj,i,GcValue((void*)fi->forwarding));
+                    if(const auto fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
+                        write_item(obj,i,GcValue(fi->forwarding));
                     }
                 }
             }
@@ -146,7 +144,7 @@ static void fixHeap(Object* obj) {
 }
 
 
-void MarkCopyHeap::copyPhase(){
+void MarkCopyHeap::copyPhase() const {
     //记录下一个可用的地址
     size_t available_pos = 0;
 
@@ -155,8 +153,8 @@ void MarkCopyHeap::copyPhase(){
         if (obj->color == ObjectColor::BLACK) {
             const size_t size = objectSize(obj->type);
             obj->color = ObjectColor::WHITE;
-            obj->forwarding = (Object*)(toStart + available_pos);
-            std:memcpy(obj->forwarding,obj,size);
+            obj->forwarding = reinterpret_cast<Object *>(toStart + available_pos);
+            memcpy(obj->forwarding,obj,size);
             obj->forwarding->forwarding = nullptr;
             available_pos+= size;
         } 
@@ -173,7 +171,7 @@ void MarkCopyHeap::collect(MutatorManager& manager) {
     copyPhase();
     fixStack(manager);
     //修正to区域中的引用，不应该持有from区域的引用
-    walkHeap(toStart,[this](Object* obj) {
+    walkHeap(toStart,[](Object* obj) {
         fixHeap(obj);
     });
     switch_heap();
