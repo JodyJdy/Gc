@@ -1,4 +1,5 @@
 #include "../include/free_list.h"
+#include "../include/object.h"
 
 FreeList::FreeList() : freeList(nullptr) {
 }
@@ -19,7 +20,7 @@ size_t FreeList::alignUp(const size_t value, const size_t alignment) {
 
 char* FreeList::alignUpPtr(char* ptr, const size_t alignment) {
     const auto addr = reinterpret_cast<uintptr_t>(ptr);
-    const size_t padding = (alignment - (addr % alignment)) % alignment;
+    const size_t padding = ADDR_PADDING(addr);
     return ptr + padding;
 }
 
