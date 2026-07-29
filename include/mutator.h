@@ -226,10 +226,6 @@ struct Mutator
             return;
         }
         Object** ref = pick_random_field(frame->stack[src]);
-        if (!ref) {
-            std::cout << "为空" <<std::endl;
-            frame->stack[src]->print();
-        }
         const int dst = randomRange(frame->stack.size());
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "write field [" << src << "] dst=" << dst);
@@ -280,10 +276,6 @@ struct Mutator
             return;
         }
         std::unique_lock<std::mutex> lock(ctrl.mtx);
-        if (!ctrl.stop_requested)
-        {
-            return;
-        }
         ctrl.stopped_count++;
         //所有Mutator全部停止
         if (ctrl.stopped_count == ctrl.total_mutators)
