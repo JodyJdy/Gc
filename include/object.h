@@ -7,6 +7,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#define  OBJECT_ALIGNMENT  POINTER_SIZE
+
+// 将 _size 对齐
+#define  SIZE_ALIGN(size)   (((size) + OBJECT_ALIGNMENT - 1) / OBJECT_ALIGNMENT) * OBJECT_ALIGNMENT
+// 计算地址对齐需要填充的尺寸
+#define ADDR_PADDING(addr)  (OBJECT_ALIGNMENT - ((addr) % OBJECT_ALIGNMENT)) % OBJECT_ALIGNMENT
+
 struct GcValue {
     uint8_t type;
     union {
@@ -62,7 +69,7 @@ enum class ObjectColor : uint8_t {
     BLACK,
 };
 
-class alignas(std::max_align_t) Object {
+class alignas(OBJECT_ALIGNMENT) Object {
 public:
     BaseType* type = nullptr;
     Object* forwarding = nullptr;
@@ -77,14 +84,12 @@ public:
     void print() const;
 };
 
-constexpr size_t OBJECT_ALIGNMENT = alignof(std::max_align_t);
 inline constexpr auto NULL_POINTER = nullptr;
 
 [[nodiscard]] inline size_t objectSize(const BaseType* type) {
     const size_t size = sizeof(Object) +
                         (type != nullptr ? type->space() : 0);
-    return ((size + OBJECT_ALIGNMENT - 1) / OBJECT_ALIGNMENT) *
-           OBJECT_ALIGNMENT;
+    return SIZE_ALIGN(size);
 }
 
 [[nodiscard]] char* objectData(Object* object);
