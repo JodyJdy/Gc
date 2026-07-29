@@ -33,20 +33,21 @@ size_t Type::space() const {
     return cachedSpace;
 }
 
-size_t ArrayType::space() const {
-    if (elementStorageType == POINTER) {
-        return length * POINTER_SIZE;
+size_t ArrayType::elementSize() const {
+    if (this->elementStorageType == POINTER) {
+        return POINTER_SIZE;
     }
+    if (this->elementType == OBJECT) {
+        return this->elementObjectType != nullptr &&
+                       this->elementObjectType != SELF_TYPE
+                   ? this->elementObjectType->space()
+                   : 0;
+    }
+    return this->elementType < TYPE_NUM ? SPACES[this->elementType] : 0;
+}
 
-    const size_t elementSpace = elementType == OBJECT
-                                    ? (elementObjectType != nullptr &&
-                                               elementObjectType != SELF_TYPE
-                                           ? elementObjectType->space()
-                                           : 0)
-                                    : (elementType < TYPE_NUM
-                                           ? SPACES[elementType]
-                                           : 0);
-    return length * elementSpace;
+size_t ArrayType::space() const {
+    return length * this->elementSize();
 }
 
 Field* makeField(std::string name, const uint8_t type,

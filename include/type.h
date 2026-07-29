@@ -106,6 +106,8 @@ public:
           elementObjectType(elementObjectType) {
     }
 
+    [[nodiscard]] size_t elementSize() const;
+
     [[nodiscard]] size_t space() const override;
 };
 

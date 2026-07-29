@@ -28,20 +28,8 @@ void initializeFieldData(char* data, const Field& field) {
     }
 }
 
-size_t arrayElementSize(const ArrayType& arrayType) {
-    if (arrayType.elementStorageType == POINTER) {
-        return POINTER_SIZE;
-    }
-    if (arrayType.elementType == OBJECT) {
-        return arrayType.elementObjectType != nullptr &&
-                       arrayType.elementObjectType != SELF_TYPE
-                   ? arrayType.elementObjectType->space()
-                   : 0;
-    }
-    return arrayType.elementType < TYPE_NUM ? SPACES[arrayType.elementType] : 0;
-}
 void initializeArrayData(char* data, const ArrayType& arrayType) {
-    const size_t elementSize = arrayElementSize(arrayType);
+    const size_t elementSize = arrayType.elementSize();
 
     for (uint32_t index = 0; index < arrayType.length; ++index) {
         char* element = data + index * elementSize;
@@ -124,10 +112,10 @@ ItemLocation locateItem(Object* object, const size_t index) {
     if (arrayType == nullptr || index >= arrayType->length) {
         throw std::out_of_range("Invalid array item index");
     }
-    return {arrayType, objectData(object) + index * arrayElementSize(*arrayType)};
+    return {arrayType, objectData(object) + index * arrayType->elementSize()};
 }
 
-void checkValueType(const GcValue& value, uint8_t expectedType) {
+void checkValueType(const GcValue& value, const uint8_t expectedType) {
     if (value.type != expectedType) {
         throw std::invalid_argument("GcValue type does not match target type");
     }
@@ -292,7 +280,7 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
         output << '}';
     } else if (const auto* arrayType = dynamic_cast<const ArrayType*>(type)) {
         output << arrayType->name << '[';
-        const size_t itemSpace = arrayElementSize(*arrayType);
+        const size_t itemSpace = arrayType->elementSize();
         for (uint32_t index = 0; index < arrayType->length; ++index) {
             if (index != 0) {
                 output << ", ";
