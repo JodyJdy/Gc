@@ -168,7 +168,7 @@ void MarkCompactHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkCompact] Collecting... used=" << usedBytes()
               << "/" << totalSize << " objects=" << objectCount() << std::endl;
 
-    // manager.stop_the_world();
+    manager.stop_the_world();
     markPhase(manager);
     //标记完后，计算对象移动到的地址
     calForwardingAddress();
