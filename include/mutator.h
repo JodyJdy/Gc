@@ -146,7 +146,7 @@ struct Mutator
 
     std::function<Object *()> alloc = nullptr;
     std::function<void (Object **)> read_barrier = nullptr;
-    std::function<void(Object **,Object *)> write_barrier = nullptr;
+    std::function<void(Object*,Object **,Object *)> write_barrier = nullptr;
 
     void create_frame()
     {
@@ -213,7 +213,7 @@ struct Mutator
         #ifdef MUTATOR_LOG_VERBOSE
                 MUTATOR_LOG(id, "write obj [" << src<<"]");
         #endif
-        write_barrier(&frame->stack[src],alloc());
+        write_barrier(nullptr,&frame->stack[src],alloc());
     }
 
     void write_obj_field() const {
@@ -230,7 +230,7 @@ struct Mutator
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "write field [" << src << "] dst=" << dst);
 #endif
-        write_barrier(ref, frame->stack[dst]);
+        write_barrier(frame->stack[src],ref,frame->stack[dst]);
     }
 
     void add_obj(Object* obj){
@@ -345,7 +345,7 @@ class MutatorManager
 public:
     std::vector<Mutator> mutators;
     explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<void (Object **)> &read_barrier = nullptr,
-                            const std::function<void(Object **, Object *)> &write_barrier = nullptr)
+                            const std::function<void(Object*,Object **, Object *)> &write_barrier = nullptr)
     {
         controller.total_mutators = num_mutators;
         mutators.reserve(num_mutators);
