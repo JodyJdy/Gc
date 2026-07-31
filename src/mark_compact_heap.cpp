@@ -13,20 +13,8 @@ MarkCompactHeap::~MarkCompactHeap() {
 
 template <typename Visitor>
 void MarkCompactHeap::walkHeap(Visitor visitor) const {
-    char* cursor = heapStart;
     char* end = heapStart + allocSize;
-    while(cursor < end){
-        if (cursor >= end) {
-            break;
-        }
-        if (auto* obj = reinterpret_cast<Object*>(cursor);obj->type != nullptr) {
-            const size_t sz = objectSize(obj->type);
-            visitor(obj);
-            cursor += sz;
-        } else {
-            cursor += OBJECT_ALIGNMENT;
-        }
-    }
+    walkHeapRange(heapStart,end,visitor);
 }
 
 Object* MarkCompactHeap::allocate(BaseType* type) {
@@ -49,33 +37,7 @@ void MarkCompactHeap::markObject(Object* obj) {
     if (obj == nullptr || !isInHeap(obj)) {
         return;
     }
-    //如果是黑色的直接忽略，不在迭代，防止递归
-    if (obj->color == ObjectColor::BLACK) {
-        return;
-    }
-    obj->color = ObjectColor::BLACK;
-    BaseType* type = obj->type;
-    if (type == nullptr || type == SELF_TYPE) {
-        return;
-    }
-    if (const auto* t = dynamic_cast<Type*>(type)) {
-        for (size_t i = 0; i < t->fields.size(); ++i) {
-            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
-                continue;
-            }
-            if (const GcValue v = read_field(obj, i); v.type == OBJECT) {
-                markObject(static_cast<Object*>(v.value.obj));
-            }
-        }
-    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
-        if (a->elementStorageType == POINTER) {
-            for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = read_item(obj, i); v.type == OBJECT) {
-                    markObject(static_cast<Object*>(v.value.obj));
-                }
-            }
-        }
-    }
+    recursiveMarkObject(obj,ObjectColor::BLACK);
 }
 
 void MarkCompactHeap::markPhase(const MutatorManager& manager) {
