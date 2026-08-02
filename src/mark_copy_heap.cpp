@@ -79,20 +79,20 @@ static void fixHeap(Object* obj) {
             if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
                 continue;
             }
-            if (const GcValue v = read_field(obj, i); v.type == OBJECT) {
+            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
                 //引用了from区域中的对象
                 if(const Object* fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                    write_field(obj,i,GcValue(fi->forwarding));
+                    writeField(obj,i,GcValue(fi->forwarding));
                 }
             }
         }
     } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
         if (a->elementStorageType == POINTER) {
             for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = read_item(obj, i); v.type == OBJECT) {
+                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
                     //引用了from区域中的对象
                     if(const auto fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                        write_item(obj,i,GcValue(fi->forwarding));
+                        writeItem(obj,i,GcValue(fi->forwarding));
                     }
                 }
             }
@@ -103,17 +103,17 @@ static void fixHeap(Object* obj) {
 
 void MarkCopyHeap::copyPhase() const {
     //记录下一个可用的地址
-    size_t available_pos = 0;
+    size_t availablePos = 0;
 
-    walkHeap(fromStart,[this,&available_pos](Object* obj) {
+    walkHeap(fromStart,[this,&availablePos](Object* obj) {
         //将存活的对象复制到另一个区域
         if (obj->color == ObjectColor::BLACK) {
             const size_t size = objectSize(obj->type);
             obj->color = ObjectColor::WHITE;
-            obj->forwarding = reinterpret_cast<Object *>(toStart + available_pos);
+            obj->forwarding = reinterpret_cast<Object *>(toStart + availablePos);
             memcpy(obj->forwarding,obj,size);
             obj->forwarding->forwarding = nullptr;
-            available_pos+= size;
+            availablePos+= size;
         } 
     });
 }
@@ -123,7 +123,7 @@ void MarkCopyHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkCopy] Collecting... used=" << usedBytes()
               << "/" << semiSize << " objects=" << objectCount() << std::endl;
 
-    manager.stop_the_world();
+    manager.stopTheWorld();
     markPhase(manager);
     copyPhase();
     fixStack(manager);
@@ -131,10 +131,10 @@ void MarkCopyHeap::collect(MutatorManager& manager) {
     walkHeap(toStart,[](Object* obj) {
         fixHeap(obj);
     });
-    switch_heap();
+    switchHeap();
     std::cout << "[GC MarkCopy] Done. used=" << usedBytes()
               << "/" << semiSize << " objects=" << objectCount() << std::endl;
-    manager.resume_all();
+    manager.resumeAll();
 }
 
 size_t MarkCopyHeap::usedBytes() const {

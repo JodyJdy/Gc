@@ -104,7 +104,7 @@ struct STWController
 {
     std::mutex mtx;
     std::condition_variable stw;
-    std::condition_variable all_stopped;
+    std::condition_variable allStopped;
     std::condition_variable all_start;
 
     bool stop_requested = false;
@@ -127,7 +127,7 @@ struct MutatorLogger {
 /**
  *从 对象/数组 随机的选取一个 可以写入对象的field
  */
-Object** pick_random_field(Object* obj);
+Object** pickRandomField(Object* obj);
 
 #define MUTATOR_LOG(id, msg) do {                                    \
     std::lock_guard<std::mutex> _l(MutatorLogger::coutMtx());        \
@@ -145,8 +145,8 @@ struct Mutator
     }
 
     std::function<Object *()> alloc = nullptr;
-    std::function<void (Object **)> read_barrier = nullptr;
-    std::function<void(Object*,Object **,Object *)> write_barrier = nullptr;
+    std::function<void (Object **)> readBarrier = nullptr;
+    std::function<void(Object*,Object **,Object *)> writeBarrier = nullptr;
 
     void create_frame()
     {
@@ -180,7 +180,7 @@ struct Mutator
     }
 
     void read_obj() const {
-        if (!frame || frame->stack.empty() || !read_barrier)
+        if (!frame || frame->stack.empty() || !readBarrier)
         {
             return;
         }
@@ -188,23 +188,23 @@ struct Mutator
         #ifdef MUTATOR_LOG_VERBOSE
             MUTATOR_LOG(id, "read stack[" << pick<<"] obj");
         #endif
-       read_barrier(&frame->stack[pick]);
+       readBarrier(&frame->stack[pick]);
     }
 
     void read_obj_field()const {
-        if (!frame || frame->stack.empty() || !read_barrier)
+        if (!frame || frame->stack.empty() || !readBarrier)
         {
             return;
         }
         const int pick = randomRange(frame->stack.size());
-        Object** ref = pick_random_field(frame->stack[pick]);
+        Object** ref = pickRandomField(frame->stack[pick]);
         #ifdef MUTATOR_LOG_VERBOSE
             MUTATOR_LOG(id, "read stack[" << pick<<"] obj field");
         #endif
-        read_barrier(ref);
+        readBarrier(ref);
     }
 
-    void write_obj() const {
+    void writeObj() const {
         if (!frame || frame->stack.empty())
         {
             return;
@@ -213,10 +213,10 @@ struct Mutator
         #ifdef MUTATOR_LOG_VERBOSE
                 MUTATOR_LOG(id, "write obj [" << src<<"]");
         #endif
-        write_barrier(nullptr,&frame->stack[src],alloc());
+        writeBarrier(nullptr,&frame->stack[src],alloc());
     }
 
-    void write_obj_field() const {
+    void writeObj_field() const {
         if (!frame || frame->stack.empty())
         {
             return;
@@ -225,15 +225,15 @@ struct Mutator
         if(!frame->stack[src]){
             return;
         }
-        Object** ref = pick_random_field(frame->stack[src]);
+        Object** ref = pickRandomField(frame->stack[src]);
         const int dst = randomRange(frame->stack.size());
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "write field [" << src << "] dst=" << dst);
 #endif
-        write_barrier(frame->stack[src],ref,frame->stack[dst]);
+        writeBarrier(frame->stack[src],ref,frame->stack[dst]);
     }
 
-    void add_obj(Object* obj){
+    void addObj(Object* obj){
         if (!frame)
         {
             this->create_frame();
@@ -249,7 +249,7 @@ struct Mutator
     {
         Object* obj = alloc();
         if (obj) {
-            add_obj(obj);
+            addObj(obj);
 #ifdef MUTATOR_LOG_VERBOSE
             MUTATOR_LOG(id, "alloc " << (obj->type ? obj->type->name : "?")
                           << " (stack.size=" << this->frame->stack.size() << ")");
@@ -270,7 +270,7 @@ struct Mutator
         frame->stack[pick] = nullptr;
     }
 
-    void stop_the_world() const {
+    void stopTheWorld() const {
         if (!ctrl.stop_requested)
         {
             return;
@@ -280,7 +280,7 @@ struct Mutator
         //所有Mutator全部停止
         if (ctrl.stopped_count == ctrl.total_mutators)
         {
-            ctrl.all_stopped.notify_one();
+            ctrl.allStopped.notify_one();
         }
         ctrl.stw.wait(lock, [this] { return !ctrl.stop_requested; });
         ctrl.start_count++;
@@ -320,10 +320,10 @@ struct Mutator
                 this->read_obj();
                 break;
             case WRITE_OBJ:
-                this->write_obj();
+                this->writeObj();
                 break;
             case WRITE_OBJ_FIELD:
-                this->write_obj_field();
+                this->writeObj_field();
                 break;
             case CREATE_FRAME:
                 this->create_frame();
@@ -334,7 +334,7 @@ struct Mutator
             default:
                 break;
             }
-            stop_the_world();
+            stopTheWorld();
             std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_MS));
         }
     }
@@ -344,17 +344,17 @@ class MutatorManager
 {
 public:
     std::vector<Mutator> mutators;
-    explicit MutatorManager(const size_t num_mutators, const std::function<Object *()> &alloc = nullptr, const std::function<void (Object **)> &read_barrier = nullptr,
-                            const std::function<void(Object*,Object **, Object *)> &write_barrier = nullptr)
+    explicit MutatorManager(const size_t numMutators, const std::function<Object *()> &alloc = nullptr, const std::function<void (Object **)> &readBarrier = nullptr,
+                            const std::function<void(Object*,Object **, Object *)> &writeBarrier = nullptr)
     {
-        controller.total_mutators = num_mutators;
-        mutators.reserve(num_mutators);
-        for (size_t i = 0; i < num_mutators; ++i)
+        controller.total_mutators = numMutators;
+        mutators.reserve(numMutators);
+        for (size_t i = 0; i < numMutators; ++i)
         {
             mutators.emplace_back(controller, i);
             mutators.back().alloc = alloc;
-            mutators.back().read_barrier = read_barrier;
-            mutators.back().write_barrier = write_barrier;
+            mutators.back().readBarrier = readBarrier;
+            mutators.back().writeBarrier = writeBarrier;
         }
     }
 
@@ -370,7 +370,7 @@ public:
         }
     }
 
-    void stop_the_world()
+    void stopTheWorld()
     {
         std::unique_lock lock(controller.mtx);
         {
@@ -380,7 +380,7 @@ public:
         controller.stop_requested = true;
         controller.stopped_count = 0;
         controller.start_count = 0;
-        controller.all_stopped.wait(lock, [this]
+        controller.allStopped.wait(lock, [this]
                                     { return controller.stopped_count == controller.total_mutators; });
         {
             std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
@@ -388,7 +388,7 @@ public:
         }
     }
 
-    void resume_all()
+    void resumeAll()
     {
         std::unique_lock lock(controller.mtx);
         controller.stop_requested = false;
@@ -402,8 +402,8 @@ public:
         }
     }
 
-    void stop_all(){
-        resume_all();
+    void stopAll(){
+        resumeAll();
     }
 
 private:

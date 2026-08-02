@@ -30,7 +30,7 @@ private:
     void walkHeap(Visitor visitor) const;
 
     void markPhase(const MutatorManager& manager);
-    void markObject(Object* obj);
+    void markObject(Object* obj) const;
     void sweepPhase();
 
     [[nodiscard]] bool isInHeap(const void* ptr) const;

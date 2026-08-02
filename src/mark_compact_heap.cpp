@@ -75,20 +75,20 @@ static void fixHeap(Object* obj) {
             if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
                 continue;
             }
-            if (const GcValue v = read_field(obj, i); v.type == OBJECT) {
+            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
                 //引用了from区域中的对象
                 if(const Object* fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                    write_field(obj,i,GcValue(fi->forwarding));
+                    writeField(obj,i,GcValue(fi->forwarding));
                 }
             }
         }
     } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
         if (a->elementStorageType == POINTER) {
             for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = read_item(obj, i); v.type == OBJECT) {
+                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
                     //引用了from区域中的对象
                     if(const auto fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                        write_item(obj,i,GcValue(fi->forwarding));
+                        writeItem(obj,i,GcValue(fi->forwarding));
                     }
                 }
             }
@@ -130,7 +130,7 @@ void MarkCompactHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkCompact] Collecting... used=" << usedBytes()
               << "/" << totalSize << " objects=" << objectCount() << std::endl;
 
-    manager.stop_the_world();
+    manager.stopTheWorld();
     markPhase(manager);
     //标记完后，计算对象移动到的地址
     calForwardingAddress();
@@ -144,7 +144,7 @@ void MarkCompactHeap::collect(MutatorManager& manager) {
     movingPhase();
     std::cout << "[GC MarkCompact] Done. used=" << usedBytes()
               << "/" << totalSize << " objects=" << objectCount() << std::endl;
-    manager.resume_all();
+    manager.resumeAll();
 }
 
 size_t MarkCompactHeap::usedBytes() const {

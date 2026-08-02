@@ -101,13 +101,13 @@ inline constexpr auto NULL_POINTER = nullptr;
 [[nodiscard]] char* objectData(Object* object);
 [[nodiscard]] const char* objectData(const Object* object);
 Object* initializeObject(void* memory, BaseType* type);
-Object** field_address(Object* obj,size_t index);
+Object** fieldAddress(Object* obj,size_t index);
 //写入一个指针对象，例如 obj->field = val, array[i] = val
-void write_pointer(Object** ref,Object *val);
-void write_field(Object* obj, size_t index, GcValue gc);
-[[nodiscard]] GcValue read_field(Object* obj, size_t index);
-void write_item(Object* obj, size_t index, GcValue gc);
-Object** item_address(Object* array,size_t index);
-[[nodiscard]] GcValue read_item(Object* obj, size_t index);
+void writePointer(Object** ref,Object *val);
+void writeField(Object* obj, size_t index, GcValue gc);
+[[nodiscard]] GcValue readField(Object* obj, size_t index);
+void writeItem(Object* obj, size_t index, GcValue gc);
+Object** itemAddress(Object* array,size_t index);
+[[nodiscard]] GcValue readItem(Object* obj, size_t index);
 
 #endif //GC_OBJECT_H

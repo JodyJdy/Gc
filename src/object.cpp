@@ -297,39 +297,39 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
 
 } // namespace
 
-void write_field(Object* obj, const size_t index, const GcValue gc) {
+void writeField(Object* obj, const size_t index, const GcValue gc) {
     const auto [field, address] = locateField(obj, index);
     writeValue(address, field->type, field->storageType,
                field->objectType, gc);
 }
 
-Object** field_address(Object* obj, const size_t index) {
+Object** fieldAddress(Object* obj, const size_t index) {
     const auto [_, address] = locateField(obj, index);
     return reinterpret_cast<Object **>(address);
 }
 
-void write_pointer(Object** ref,Object *val){
+void writePointer(Object** ref,Object *val){
     *ref = val;
 }
 
-GcValue read_field(Object* obj, const size_t index) {
+GcValue readField(Object* obj, const size_t index) {
     const auto [field, address] = locateField(obj, index);
     return readValue(address, field->type,
                      field->storageType);
 }
 
-void write_item(Object* obj, const size_t index, const GcValue gc) {
+void writeItem(Object* obj, const size_t index, const GcValue gc) {
     const auto [arrayType, address] = locateItem(obj, index);
     writeValue(address, arrayType->elementType,
                arrayType->elementStorageType,
                arrayType->elementObjectType, gc);
 }
 
-Object** item_address(Object* array, const size_t index) {
+Object** itemAddress(Object* array, const size_t index) {
     const auto [_, address] = locateItem(array, index);
     return reinterpret_cast<Object **>(address);
 }
-GcValue read_item(Object* obj, const size_t index) {
+GcValue readItem(Object* obj, const size_t index) {
     const auto [arrayType, address] = locateItem(obj, index);
     return readValue(address, arrayType->elementType,
                      arrayType->elementStorageType);

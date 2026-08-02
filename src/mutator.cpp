@@ -13,7 +13,7 @@ int randomRange(int n)
     return dist(gen);
 }
 
-Object** pick_random_field(Object* obj) {
+Object** pickRandomField(Object* obj) {
     if (!obj) {
         return nullptr;
     }
@@ -31,7 +31,7 @@ Object** pick_random_field(Object* obj) {
             }
             index = (index + 1) % t1->fields.size();
         } while (true);
-        return field_address(obj,index);
+        return fieldAddress(obj,index);
     }
 
     if (const auto *t2 = dynamic_cast<ArrayType *>(type))
@@ -40,7 +40,7 @@ Object** pick_random_field(Object* obj) {
             return nullptr;
         }
         index = randomRange(t2->length);
-        return item_address(obj,index);
+        return itemAddress(obj,index);
     }
     return nullptr;
 }

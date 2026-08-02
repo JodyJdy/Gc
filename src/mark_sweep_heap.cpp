@@ -19,11 +19,8 @@ template <typename Visitor>
 void MarkSweepHeap::walkHeap(Visitor visitor) const {
     const std::vector<std::pair<char*, char*>> usedRanges = freeList.usedRanges(heapStart,heapEnd);
 
-    for (auto& range : usedRanges) {
-        char* start = range.first;
-        char* end = range.second;
-        char* cursor = start;
-        walkHeapRange(start,end,visitor);
+    for (const auto&[fst, snd] : usedRanges) {
+        walkHeapRange(fst,snd,visitor);
     }
 }
 
@@ -41,7 +38,7 @@ bool MarkSweepHeap::isInHeap(const void* ptr) const {
     return p >= heapStart && p < heapEnd;
 }
 
-void MarkSweepHeap::markObject(Object* obj) {
+void MarkSweepHeap::markObject(Object* obj) const {
     if (obj == nullptr || !isInHeap(obj)) {
         return;
     }
@@ -78,13 +75,13 @@ void MarkSweepHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkSweep] Collecting... used=" << usedBytes()
               << "/" << totalSize << " objects=" << objectCount() << std::endl;
 
-    manager.stop_the_world();
+    manager.stopTheWorld();
     markPhase(manager);
     sweepPhase();
 
     std::cout << "[GC MarkSweep] Done. used=" << usedBytes()
               << "/" << totalSize << " objects=" << objectCount() << std::endl;
-    manager.resume_all();
+    manager.resumeAll();
 }
 
 size_t MarkSweepHeap::usedBytes() const {

@@ -17,14 +17,14 @@ void recursiveMarkObject(Object* obj,ObjectColor color){
             if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
                 continue;
             }
-            if (const GcValue v = read_field(obj, i); v.type == OBJECT) {
+            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
                 recursiveMarkObject(static_cast<Object*>(v.value.obj),color);
             }
         }
     } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
         if (a->elementStorageType == POINTER) {
             for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = read_item(obj, i); v.type == OBJECT) {
+                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
                     recursiveMarkObject(static_cast<Object*>(v.value.obj),color);
                 }
             }

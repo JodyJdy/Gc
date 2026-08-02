@@ -41,7 +41,7 @@ private:
     [[nodiscard]] bool isInHeap(const void* ptr) const;
 
     //翻转from,to
-    void switch_heap(){
+    void switchHeap(){
         std::memset(fromStart,0,semiSize);
         std::swap(fromStart,toStart);
         std::swap(fromEnd,toEnd);
