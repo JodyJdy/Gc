@@ -18,11 +18,11 @@ public:
     FreeList(const FreeList&) = delete;
     FreeList& operator=(const FreeList&) = delete;
 
-    void initialize(char* start, size_t totalSize, size_t alignment);
+    void initialize(char* start, size_t totalSize);
 
-    void* allocate(size_t size, size_t alignment);
+    void* allocate(size_t size);
 
-    void deallocate(void* ptr, size_t size, size_t alignment);
+    void deallocate(void* ptr, size_t size);
 
     //合并FreeList
     void coalesce() const;
@@ -37,9 +37,6 @@ public:
 
 private:
     FreeBlock* freeList;
-
-    static size_t alignUp(size_t value, size_t alignment);
-    static char* alignUpPtr(char* ptr, size_t alignment);
 };
 
 #endif

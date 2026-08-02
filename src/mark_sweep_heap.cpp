@@ -8,7 +8,7 @@ MarkSweepHeap::MarkSweepHeap(const size_t heapSize) {
     heapStart = new char[heapSize];
     heapEnd = heapStart + heapSize;
     std::memset(heapStart, 0, heapSize);
-    freeList.initialize(heapStart, totalSize, OBJECT_ALIGNMENT);
+    freeList.initialize(heapStart, totalSize);
 }
 
 MarkSweepHeap::~MarkSweepHeap() {
@@ -26,7 +26,7 @@ void MarkSweepHeap::walkHeap(Visitor visitor) const {
 
 Object* MarkSweepHeap::allocate(BaseType* type) {
     const size_t size = objectSize(type);
-    void* mem = freeList.allocate(size, OBJECT_ALIGNMENT);
+    void* mem = freeList.allocate(size);
     if (mem == nullptr) {
         return nullptr;
     }
@@ -60,7 +60,7 @@ void MarkSweepHeap::sweepPhase() {
         if (obj->color != ObjectColor::BLACK) {
             obj->~Object();
             const size_t size = objectSize(obj->type);
-            freeList.deallocate(obj, size, OBJECT_ALIGNMENT);
+            freeList.deallocate(obj, size);
             //内存区域清0，堆解析时跳过该区域
             std::memset(obj, 0, size);
         } else {

@@ -14,37 +14,25 @@ FreeList::~FreeList() {
     freeList = nullptr;
 }
 
-size_t FreeList::alignUp(const size_t value, const size_t alignment) {
-    return ((value + alignment - 1) / alignment) * alignment;
-}
 
-char* FreeList::alignUpPtr(char* ptr, const size_t alignment) {
-    const auto addr = reinterpret_cast<uintptr_t>(ptr);
-    const size_t padding = ADDR_PADDING(addr);
-    return ptr + padding;
-}
-
-void FreeList::initialize(char* start, const size_t totalSize, const size_t alignment) {
-    char* alignedStart = alignUpPtr(start, alignment);
-    const size_t usable = totalSize - (alignedStart - start);
-
+void FreeList::initialize(char* start, const size_t totalSize) {
     auto* block = new FreeBlock();
-    block->start = alignedStart;
-    block->size = usable;
+    block->start = start;
+    block->size = totalSize;
     block->next = nullptr;
     freeList = block;
 }
 
-void* FreeList::allocate(const size_t size, const size_t alignment) {
-    const size_t needed = alignUp(size, alignment);
+void* FreeList::allocate(const size_t size) {
+    const size_t needed = SIZE_ALIGN(size);
 
     FreeBlock* prev = nullptr;
     FreeBlock* curr = freeList;
     while (curr != nullptr) {
         if (curr->size >= needed) {
-            char* result = alignUpPtr(curr->start, alignment);
-            const size_t usedBytes = result - curr->start + needed;
-            if (const size_t remaining = curr->size - usedBytes; remaining >= alignment) {
+            char* result = curr->start;
+            const size_t usedBytes = needed;
+            if (const size_t remaining = curr->size - usedBytes; remaining >= OBJECT_ALIGNMENT) {
                 curr->start = result + needed;
                 curr->size = remaining;
             } else {
@@ -63,10 +51,10 @@ void* FreeList::allocate(const size_t size, const size_t alignment) {
     return nullptr;
 }
 
-void FreeList::deallocate(void* ptr, const size_t size, const size_t alignment) {
+void FreeList::deallocate(void* ptr, const size_t size) {
     auto* block = new FreeBlock();
     block->start = static_cast<char*>(ptr);
-    block->size = alignUp(size, alignment);
+    block->size = SIZE_ALIGN(size);
     block->next = nullptr;
 
     if (freeList == nullptr) {
