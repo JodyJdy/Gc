@@ -33,6 +33,7 @@ bool MarkCompactHeap::isInHeap(const void* ptr) const {
     return p >= heapStart && p < heapEnd;
 }
 
+
 void MarkCompactHeap::markObject(Object* obj) {
     if (obj == nullptr || !isInHeap(obj)) {
         return;
@@ -63,37 +64,19 @@ static void fixStack(const MutatorManager& manager){
     }
 } 
 static void fixHeap(Object* obj) {
-    if (obj == nullptr) {
-        return;
-    }
-    BaseType* type = obj->type;
-    if (type == nullptr || type == SELF_TYPE) {
-        return;
-    }
-    if (const auto* t = dynamic_cast<Type*>(type)) {
-        for (size_t i = 0; i < t->fields.size(); ++i) {
-            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
-                continue;
-            }
-            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
-                //引用了from区域中的对象
-                if(const Object* fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                    writeField(obj,i,GcValue(fi->forwarding));
-                }
+    auto match = [](const Object*) {
+        return true;
+    };
+    auto fieldVisitor = [](Object* src, const size_t index, const Object* field, const bool objField) {
+        if (field && field->forwarding) {
+            if (objField) {
+                writeField(src,index,GcValue(field->forwarding));
+            } else {
+                writeItem(src,index,GcValue(field->forwarding));
             }
         }
-    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
-        if (a->elementStorageType == POINTER) {
-            for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
-                    //引用了from区域中的对象
-                    if(const auto fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                        writeItem(obj,i,GcValue(fi->forwarding));
-                    }
-                }
-            }
-        }
-    }
+    };
+    walkObjectField(false,obj,match,fieldVisitor);
 }
 void MarkCompactHeap::calForwardingAddress(){
     //记录下一个可用的地址
@@ -125,6 +108,13 @@ void MarkCompactHeap::movingPhase()  {
     allocSize = available_pos;
 }
 
+void MarkCompactHeap::fixHeapReferences(const MutatorManager& manager) const {
+    walkHeap([](Object* obj) {
+         fixHeap(obj);
+     });
+    //修正栈中对象的引用
+    fixStack(manager);
+}
 
 void MarkCompactHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkCompact] Collecting... used=" << usedBytes()
@@ -134,12 +124,7 @@ void MarkCompactHeap::collect(MutatorManager& manager) {
     markPhase(manager);
     //标记完后，计算对象移动到的地址
     calForwardingAddress();
-    //在对象移动前，修正每个对象的引用为移动后的地
-    walkHeap([](Object* obj) {
-        fixHeap(obj);
-    });
-    //修正栈中对象的引用
-    fixStack(manager);
+    fixHeapReferences(manager);
     //移动对象
     movingPhase();
     std::cout << "[GC MarkCompact] Done. used=" << usedBytes()

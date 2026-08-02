@@ -18,6 +18,7 @@ public:
     [[nodiscard]] size_t usedBytes() const override;
     [[nodiscard]] size_t totalBytes() const override;
     [[nodiscard]] size_t objectCount() const override;
+    [[nodiscard]] bool isInHeap(const void* ptr) const;
 
 private:
     char* heapStart;
@@ -33,7 +34,6 @@ private:
     void markObject(Object* obj) const;
     void sweepPhase();
 
-    [[nodiscard]] bool isInHeap(const void* ptr) const;
 
     friend class MutatorManager;
 };

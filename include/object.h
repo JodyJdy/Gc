@@ -6,6 +6,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+
+#include "object.h"
 
 #define  OBJECT_ALIGNMENT  POINTER_SIZE
 
@@ -110,4 +113,5 @@ void writeItem(Object* obj, size_t index, GcValue gc);
 Object** itemAddress(Object* array,size_t index);
 [[nodiscard]] GcValue readItem(Object* obj, size_t index);
 
+void walkObjectField(bool recursive,Object * obj,std::function<bool(Object*)> match,  std::function<void(Object* obj,size_t,Object* field,bool objField)> fieldVisitor);
 #endif //GC_OBJECT_H

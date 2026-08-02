@@ -17,35 +17,37 @@ public:
     Object* allocate(BaseType* type) override;
     void collect(MutatorManager& manager) override;
 
+    [[nodiscard]] bool isInHeap(const void* ptr) const;
     [[nodiscard]] size_t usedBytes() const override;
     [[nodiscard]] size_t totalBytes() const override;
     [[nodiscard]] size_t objectCount() const override;
 
-private:
-    char* heapStart;
-    char* fromStart;
-    char* fromEnd;
-    char* toStart;
-    char* toEnd;
-    size_t allocSize = 0;
-    //这里的堆大小是半区大小
-    size_t semiSize;
-
     template <typename Visitor>
     void walkHeap(char* start,Visitor visitor) const;
 
+    void fixHeapReferences(const MutatorManager& manager) const;
     void markPhase(const MutatorManager& manager);
     void markObject(Object* obj);
     void copyPhase() const;
-
-    [[nodiscard]] bool isInHeap(const void* ptr) const;
-
     //翻转from,to
     void switchHeap(){
         std::memset(fromStart,0,semiSize);
         std::swap(fromStart,toStart);
         std::swap(fromEnd,toEnd);
     }
+    char* fromStart;
+    char* heapStart;
+    char* toStart;
+private:
+    char* fromEnd;
+    char* toEnd;
+    size_t allocSize = 0;
+    //这里的堆大小是半区大小
+    size_t semiSize;
+
+
+
+
 
     friend class MutatorManager;
 };

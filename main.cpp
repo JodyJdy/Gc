@@ -67,6 +67,7 @@ void testMarkSweep() {
 }
 
 int main() {
+    testMarkSweep();
     Type* personType = makePersonType();
     constexpr size_t HEAP_SIZE = 1024 * 1024;
     MarkSweepHeap heap(HEAP_SIZE);

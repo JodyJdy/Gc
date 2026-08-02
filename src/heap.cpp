@@ -3,33 +3,17 @@
 
 
 void recursiveMarkObject(Object* obj,ObjectColor color){
-    //如果颜色匹配直接结束，防止递归无法结束
-    if (obj == nullptr || obj->color == color) {
-        return;
-    }
-    obj->color = color;
-    BaseType* type = obj->type;
-    if (type == nullptr) {
-        return;
-    }
-    if (const auto* t = dynamic_cast<Type*>(type)) {
-        for (size_t i = 0; i < t->fields.size(); ++i) {
-            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
-                continue;
-            }
-            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
-                recursiveMarkObject(static_cast<Object*>(v.value.obj),color);
-            }
+    auto match = [&](Object* o) {
+        //如果颜色匹配直接结束，防止递归无法结束
+        if (o != nullptr && o->color != color) {
+            o->color = color;
+            return true;
         }
-    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
-        if (a->elementStorageType == POINTER) {
-            for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
-                    recursiveMarkObject(static_cast<Object*>(v.value.obj),color);
-                }
-            }
-        }
-    }
+        return false;
+    };
+    //标记对象的工作已经在match 中完成
+    auto visitor =  [](Object*,size_t,Object*,bool){};
+    walkObjectField(true,obj,match,visitor);
 }
 
 

@@ -16,6 +16,7 @@ public:
 
     virtual void collect(MutatorManager& manager) = 0;
 
+
     virtual std::function<Object *(BaseType*)> getAlloc() {
         return [](BaseType*){
             return nullptr;

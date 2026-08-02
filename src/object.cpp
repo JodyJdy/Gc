@@ -340,3 +340,40 @@ void Object::print() const {
     printObject(this, std::cout, visited);
     std::cout << '\n';
 }
+
+void walkObjectField(bool recursive,Object * obj,std::function<bool(Object*)> match,  std::function<void(Object* obj,size_t,Object* field,bool objField)> fieldVisitor){
+    if (obj == nullptr) {
+        return;
+    }
+    if (!match(obj)) {
+       return;
+    }
+    BaseType* type = obj->type;
+    if (type == nullptr) {
+        return;
+    }
+    if (const auto* t = dynamic_cast<Type*>(type)) {
+        for (size_t i = 0; i < t->fields.size(); ++i) {
+            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
+                continue;
+            }
+            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
+                fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),true);
+                if (recursive) {
+                    walkObjectField(true,static_cast<Object*>(v.value.obj),match,fieldVisitor);
+                }
+            }
+        }
+    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
+        if (a->elementStorageType == POINTER) {
+            for (uint32_t i = 0; i < a->length; ++i) {
+                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
+                    fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),false);
+                    if (recursive) {
+                        walkObjectField(true,static_cast<Object*>(v.value.obj),match,fieldVisitor);
+                    }
+                }
+            }
+        }
+    }
+}

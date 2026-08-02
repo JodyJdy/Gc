@@ -16,7 +16,6 @@ MarkCopyHeap::~MarkCopyHeap() {
 
 template <typename Visitor>
 void MarkCopyHeap::walkHeap(char* start,Visitor visitor) const {
-    char* cursor = start;
     const char* end = start + semiSize;
     walkHeapRange(start,end,visitor);
 }
@@ -67,37 +66,21 @@ static void fixStack(const MutatorManager& manager){
     }
 } 
 static void fixHeap(Object* obj) {
-    if (obj == nullptr) {
-        return;
-    }
-    BaseType* type = obj->type;
-    if (type == nullptr || type == SELF_TYPE) {
-        return;
-    }
-    if (const auto* t = dynamic_cast<Type*>(type)) {
-        for (size_t i = 0; i < t->fields.size(); ++i) {
-            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
-                continue;
-            }
-            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
-                //引用了from区域中的对象
-                if(const Object* fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                    writeField(obj,i,GcValue(fi->forwarding));
-                }
+
+    auto match = [](const Object*) {
+        return true;
+    };
+
+    auto fieldVisitor = [](Object* src,size_t index, const Object* field, const bool objField) {
+        if (field && field->forwarding) {
+            if (objField) {
+                writeField(src,index,GcValue(field->forwarding));
+            } else {
+                writeItem(src,index,GcValue(field->forwarding));
             }
         }
-    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
-        if (a->elementStorageType == POINTER) {
-            for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
-                    //引用了from区域中的对象
-                    if(const auto fi= static_cast<Object*>(v.value.obj); fi && fi->forwarding){
-                        writeItem(obj,i,GcValue(fi->forwarding));
-                    }
-                }
-            }
-        }
-    }
+    };
+    walkObjectField(false,obj,match,fieldVisitor);
 }
 
 
@@ -118,6 +101,13 @@ void MarkCopyHeap::copyPhase() const {
     });
 }
 
+void MarkCopyHeap::fixHeapReferences(const MutatorManager& manager) const {
+    fixStack(manager);
+    //修正to区域中的引用，不应该持有from区域的引用
+    walkHeap(toStart,[](Object* obj) {
+        fixHeap(obj);
+    });
+}
 
 void MarkCopyHeap::collect(MutatorManager& manager) {
     std::cout << "[GC MarkCopy] Collecting... used=" << usedBytes()
@@ -126,11 +116,7 @@ void MarkCopyHeap::collect(MutatorManager& manager) {
     manager.stopTheWorld();
     markPhase(manager);
     copyPhase();
-    fixStack(manager);
-    //修正to区域中的引用，不应该持有from区域的引用
-    walkHeap(toStart,[](Object* obj) {
-        fixHeap(obj);
-    });
+    fixHeapReferences(manager);
     switchHeap();
     std::cout << "[GC MarkCopy] Done. used=" << usedBytes()
               << "/" << semiSize << " objects=" << objectCount() << std::endl;

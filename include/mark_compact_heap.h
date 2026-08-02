@@ -20,7 +20,8 @@ public:
     [[nodiscard]] size_t usedBytes() const override;
     [[nodiscard]] size_t totalBytes() const override;
     [[nodiscard]] size_t objectCount() const override;
-
+    [[nodiscard]] bool isInHeap(const void* ptr) const;
+    void fixHeapReferences(const MutatorManager& manager) const;
 private:
     char* heapStart;
     char* heapEnd;
@@ -38,7 +39,6 @@ private:
     void calForwardingAddress();
     void movingPhase();
 
-    [[nodiscard]] bool isInHeap(const void* ptr) const;
 
     friend class MutatorManager;
 };
