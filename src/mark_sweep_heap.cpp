@@ -11,17 +11,16 @@ MarkSweepHeap::MarkSweepHeap(const size_t heapSize) {
     freeList.initialize(heapStart, totalSize);
 }
 
-MarkSweepHeap::~MarkSweepHeap() {
-    delete[] heapStart;
+MarkSweepHeap::MarkSweepHeap(char* heapFrom,size_t heapSize){
+    totalSize = heapSize;
+    heapStart = heapFrom;
+    heapEnd = heapStart + heapSize;
+    std::memset(heapStart, 0, heapSize);
+    freeList.initialize(heapStart, totalSize);
 }
 
-template <typename Visitor>
-void MarkSweepHeap::walkHeap(Visitor visitor) const {
-    const std::vector<std::pair<char*, char*>> usedRanges = freeList.usedRanges(heapStart,heapEnd);
-
-    for (const auto&[fst, snd] : usedRanges) {
-        walkHeapRange(fst,snd,visitor);
-    }
+MarkSweepHeap::~MarkSweepHeap() {
+    delete[] heapStart;
 }
 
 Object* MarkSweepHeap::allocate(BaseType* type) {
@@ -39,10 +38,18 @@ bool MarkSweepHeap::isInHeap(const void* ptr) const {
 }
 
 void MarkSweepHeap::markObject(Object* obj) const {
-    if (obj == nullptr || !isInHeap(obj)) {
-        return;
-    }
-    recursiveMarkObject(obj,ObjectColor::BLACK);
+    auto match = [this](Object* o) {
+        if (o == nullptr || !this->isInHeap(o)) {
+            return false;
+        }
+        //如果颜色匹配直接结束，防止递归无法结束
+        if (o->color != ObjectColor::BLACK) {
+            o->color = ObjectColor::BLACK;
+            return true;
+        }
+        return false;
+    };
+    recursiveMarkObject(obj,match);
 }
 
 void MarkSweepHeap::markPhase(const MutatorManager& manager) {
