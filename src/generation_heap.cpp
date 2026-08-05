@@ -1,14 +1,23 @@
 #include "../include/generation_heap.h"
 
 GenerationalHeap::GenerationalHeap(const size_t youngSize, const size_t oldSize) {
-    //分别创建新生代和老年代的堆
-    youngGen = new MarkCopyHeap(youngSize);
-    oldGen = new MarkCompactHeap(oldSize);
+    //创建连续的堆，划分出新生代/老年代
+    const size_t youngAlign = SIZE_ALIGN(youngSize);
+    const size_t oldAlign = SIZE_ALIGN(oldSize);
+    totalSize = youngAlign + oldAlign;
+    heap = new char[totalSize];
+    youngGen = new MarkCopyHeap(heap,youngAlign);
+    oldGen = new MarkCompactHeap(heap + youngAlign,oldAlign);
+
 }
 
 GenerationalHeap::~GenerationalHeap() {
     delete youngGen;
     delete oldGen;
+}
+
+bool GenerationalHeap::inHeap(const void* ptr) const{
+    return ptr >= heap && ptr < heap + totalSize;
 }
 
 bool GenerationalHeap::isInYoungGen(const void* ptr) const {
@@ -23,17 +32,9 @@ Object* GenerationalHeap::allocate(BaseType* type) {
     // 所有新对象都分配到年轻代
     Object* obj = youngGen->allocate(type);
     if (obj) {
-        obj->age = 0; // 新对象年龄为0
+        obj->age = 0; 
     }
     return obj;
-}
-
-// 写屏障：检测跨代引用
-void generationalWriteBarrier(Object* src, Object** ref, Object* val) {
-    // 实际写入
-    if (ref) {
-        *ref = val;
-    }
 }
 
 std::function<void(Object*, Object**, Object*)> GenerationalHeap::getWriteBarrier() {
@@ -49,56 +50,120 @@ std::function<void(Object*, Object**, Object*)> GenerationalHeap::getWriteBarrie
     };
 }
 
-void GenerationalHeap::youngCollect(MutatorManager& manager) {
-    std::cout << "[GC Generational] Minor GC start..." << std::endl;
-    manager.stopTheWorld();
-
-    //晋升年轻代的对象
-    promoteTenuredObjects(manager);
-
+void GenerationalHeap::markYoung(MutatorManager& manager){
     auto match = [](const Object*) {return true;};
-
     auto fieldVisitor = [this](Object*, const size_t , Object * field,bool) {
-        if (!isInYoungGen(field)) {
-           return;
+        if(field == nullptr ||!isInYoungGen(field)){
+            return;
         }
-        recursiveMarkObject(field, ObjectColor::BLACK);
+        field->color = ObjectColor::BLACK;
     };
 
-    //进行对象的标记,记忆集中的老年代对象作为额外根，标记年轻代对象
+    //记忆集中的老年代对象作为额外根，标记年轻代对象,无需递归处理
     rememberedSet.forEach([&](Object* oldObj) {
         walkObjectField(false,oldObj,match,fieldVisitor);
     });
     youngGen->markPhase(manager);
-    youngGen->copyPhase();
-    youngGen->collect(manager);
+}
+
+void GenerationalHeap::copyYoung(bool setBlack){
+    //记录下一个可用的地址
+    size_t availablePos = 0;
+    youngGen->walkHeap(youngGen->fromStart,[this,&availablePos,setBlack](Object* obj) {
+        //将存活的对象复制到另一个区域
+        if (obj->color == ObjectColor::BLACK) {
+            const size_t size = objectSize(obj->type);
+            obj->color = ObjectColor::WHITE;
+            obj->age++;
+            if(obj->age < TENURE_THRESHOLD){
+                obj->forwarding = reinterpret_cast<Object *>(youngGen->toStart + availablePos);
+                memcpy(obj->forwarding,obj,size);
+                availablePos+= size;
+            } else{
+                //将年轻代的对象拷贝到老年代
+                obj->forwarding = oldGen->allocate(obj->type);
+                memcpy(obj->forwarding,obj,size);
+                if(setBlack){
+                    obj->forwarding->color = ObjectColor::BLACK;
+                }
+            }
+            obj->forwarding->forwarding = nullptr;
+        } 
+    });
+
+}
+
+void GenerationalHeap::youngCollect(MutatorManager& manager) {
+    std::cout << "[GC Generational] Minor GC start..." << std::endl;
+    manager.stopTheWorld();
+    markYoung(manager);
+    copyYoung(false);
     youngGen->fixHeapReferences(manager);
     //修正记忆集中的引用
     fixRememberSetReferences();
     //全部处理完成后，切换堆
     youngGen->switchHeap();
-    //重建记忆集合 todo
     youngCollectCount++;
     std::cout << "[GC Generational] Minor GC done." << std::endl;
-
     manager.resumeAll();
 }
 
-// Full GC: 回收两代
+void GenerationalHeap::markObject(Object* obj){
+    auto match = [this](Object* o) {
+        if (o == nullptr || !this->inHeap(o)) {
+            return false;
+        }
+        //如果颜色匹配直接结束，防止递归无法结束
+        if (o->color != ObjectColor::BLACK) {
+            o->color = ObjectColor::BLACK;
+            return true;
+        }
+        return false;
+    };
+    recursiveMarkObject(obj,match);
+}
+
+void GenerationalHeap::markPhase(const MutatorManager& manager){
+    for (auto& m : manager.mutators) {
+        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
+            for (Object* obj : f->stack) {
+                markObject(obj);
+            }
+        }
+    }
+}
+
+void GenerationalHeap::rebuildRememberSet(){
+    auto match = [](const Object*) {return true;};
+    auto fieldVisitor = [this](Object* obj, const size_t , Object * field,bool) {
+        //存在 老年代对象-> 新生代的引用
+        if(field && this->isInYoungGen(field)){
+            this->rememberedSet.add(obj);
+        }
+    };
+    oldGen->walkHeap([this,&match,&fieldVisitor](Object* obj){
+        walkObjectField(false,obj,match,fieldVisitor);
+    });
+}
+
 void GenerationalHeap::fullCollect(MutatorManager& manager) {
     std::cout << "[GC Generational] Full GC start..." << std::endl;
-
     manager.stopTheWorld();
-
-    // 先回收年轻代（晋升存活对象到老年代）
-    // 再回收老年代
-    youngGen->collect(manager);
-    oldGen->collect(manager);
-
-    //todo 重建记忆集合
-    rememberedSet.clear();
+    //全堆遍历
+    markPhase(manager);
+    //处理minorGc
+    copyYoung(true);
+    youngGen->fixHeapReferences(manager);
+    fixRememberSetReferences();
+    //全部处理完成后，切换堆
+    youngGen->switchHeap();
+    oldGen->calForwardingAddress();
+    oldGen->fixHeapReferences(manager);
+    //移动对象
+    oldGen->movingPhase();
     youngCollectCount = 0;
-
+    rememberedSet.clear();
+    rebuildRememberSet();
     std::cout << "[GC Generational] Full GC done." << std::endl;
     manager.resumeAll();
 }
@@ -112,19 +177,8 @@ void GenerationalHeap::collect(MutatorManager& manager) {
     }
 }
 
-static void fixStack(const MutatorManager& manager){
-    for (auto& m : manager.mutators) {
-        for (Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object*& obj : f->stack) {
-                if(obj != nullptr && obj->forwarding){
-                    obj = obj->forwarding;
-                }
-            }
-        }
-    }
-}
 void GenerationalHeap::fixRememberSetReferences() {
-    //修正记忆集中的引用
+    //修正记忆集中的引用，让老年代指向年轻对象的新地址
     auto match = [](const Object*) {return true;};
     auto fieldVisitor = [this](Object* obj, const size_t index , Object * field,bool objField) {
         if (!isInYoungGen(field)) {
@@ -142,25 +196,6 @@ void GenerationalHeap::fixRememberSetReferences() {
     rememberedSet.forEach([&](Object* oldObj) {
         walkObjectField(false,oldObj,match,fieldVisitor);
     });
-}
-// 晋升：将年轻代中年龄达标的对象复制到老年代
-void GenerationalHeap::promoteTenuredObjects(MutatorManager& manager) {
-    //拷贝年轻代对象到老年代
-    youngGen->walkHeap(youngGen->heapStart,[&](Object* obj) {
-        if (obj || obj->age < TENURE_THRESHOLD) {
-            return;
-        }
-        //将年轻代的对象拷贝到老年代
-        const size_t size = objectSize(obj->type);
-        obj->color = ObjectColor::WHITE;
-        obj->forwarding = oldGen->allocate(obj->type);
-        memcpy(obj->forwarding,obj,size);
-        obj->forwarding->forwarding = nullptr;
-    });
-    //修正栈中和记忆集中的引用
-    fixStack(manager);
-    //修正记忆集中的引用
-    fixRememberSetReferences();
 }
 
 size_t GenerationalHeap::usedBytes() const {
