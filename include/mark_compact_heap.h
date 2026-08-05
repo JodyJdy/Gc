@@ -9,6 +9,7 @@
 class MarkCompactHeap : public Heap {
 public:
     explicit MarkCompactHeap(size_t heapSize);
+    explicit MarkCompactHeap(char* heapFrom,size_t heapSize);
     ~MarkCompactHeap() override;
 
     MarkCompactHeap(const MarkCompactHeap&) = delete;
@@ -22,6 +23,16 @@ public:
     [[nodiscard]] size_t objectCount() const override;
     [[nodiscard]] bool isInHeap(const void* ptr) const;
     void fixHeapReferences(const MutatorManager& manager) const;
+
+    template <typename Visitor>
+    void walkHeap(Visitor visitor) const {
+        char* end = heapStart + allocSize;
+        walkHeapRange(heapStart,end,visitor);
+    }
+
+    //计算每个对象的转发地址
+    void calForwardingAddress();
+    void movingPhase();
 private:
     char* heapStart;
     char* heapEnd;
@@ -30,15 +41,9 @@ private:
 
     size_t totalSize;
 
-    template <typename Visitor>
-    void walkHeap(Visitor visitor) const;
 
     void markPhase(const MutatorManager& manager);
     void markObject(Object* obj);
-    //计算每个对象的转发地址
-    void calForwardingAddress();
-    void movingPhase();
-
 
     friend class MutatorManager;
 };
