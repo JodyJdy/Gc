@@ -9,16 +9,19 @@ MarkCopyHeap::MarkCopyHeap(const size_t heapSize) {
     toEnd = toStart + semiSize;
     std::memset(fromStart, 0, heapSize);
 }
-
+MarkCopyHeap::MarkCopyHeap(char* heapFrom,size_t heapSize){
+    heapStart =  heapFrom;
+    fromStart = heapStart;
+    semiSize = heapSize / 2;
+    fromEnd = fromStart + semiSize;
+    toStart = fromEnd;
+    toEnd = toStart + semiSize;
+    std::memset(fromStart, 0, heapSize);
+}
 MarkCopyHeap::~MarkCopyHeap() {
     delete[] heapStart;
 }
 
-template <typename Visitor>
-void MarkCopyHeap::walkHeap(char* start,Visitor visitor) const {
-    const char* end = start + semiSize;
-    walkHeapRange(start,end,visitor);
-}
 
 Object* MarkCopyHeap::allocate(BaseType* type) {
     const size_t size = objectSize(type);
@@ -37,10 +40,18 @@ bool MarkCopyHeap::isInHeap(const void* ptr) const {
 }
 
 void MarkCopyHeap::markObject(Object* obj) {
-    if (obj == nullptr || !isInHeap(obj)) {
-        return;
-    }
-    recursiveMarkObject(obj,ObjectColor::BLACK);
+    auto match = [this](Object* o) {
+        if (o == nullptr || !this->isInHeap(o)) {
+            return false;
+        }
+        //如果颜色匹配直接结束，防止递归无法结束
+        if (o->color != ObjectColor::BLACK) {
+            o->color = ObjectColor::BLACK;
+            return true;
+        }
+        return false;
+    };
+    recursiveMarkObject(obj,match);
 }
 
 void MarkCopyHeap::markPhase(const MutatorManager& manager) {
@@ -52,37 +63,6 @@ void MarkCopyHeap::markPhase(const MutatorManager& manager) {
         }
     }
 }
-//修正栈中的引用
-static void fixStack(const MutatorManager& manager){
-    for (auto& m : manager.mutators) {
-        for (Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object*& obj : f->stack) {
-                //含有转发地址，说明在from区域
-                if(obj != nullptr && obj->forwarding){
-                    obj = obj->forwarding;
-                }
-            }
-        }
-    }
-} 
-static void fixHeap(Object* obj) {
-
-    auto match = [](const Object*) {
-        return true;
-    };
-
-    auto fieldVisitor = [](Object* src,size_t index, const Object* field, const bool objField) {
-        if (field && field->forwarding) {
-            if (objField) {
-                writeField(src,index,GcValue(field->forwarding));
-            } else {
-                writeItem(src,index,GcValue(field->forwarding));
-            }
-        }
-    };
-    walkObjectField(false,obj,match,fieldVisitor);
-}
-
 
 void MarkCopyHeap::copyPhase() const {
     //记录下一个可用的地址
@@ -102,10 +82,10 @@ void MarkCopyHeap::copyPhase() const {
 }
 
 void MarkCopyHeap::fixHeapReferences(const MutatorManager& manager) const {
-    fixStack(manager);
+    fixStackForwarding(manager);
     //修正to区域中的引用，不应该持有from区域的引用
     walkHeap(toStart,[](Object* obj) {
-        fixHeap(obj);
+        fixObjectForwarding(obj);
     });
 }
 
