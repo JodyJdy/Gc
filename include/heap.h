@@ -1,6 +1,7 @@
 #ifndef GC_HEAP_H
 #define GC_HEAP_H
 
+#include<functional>
 #include "type.h"
 #include "object.h"
 #include "mutator.h"
@@ -16,12 +17,6 @@ public:
 
     virtual void collect(MutatorManager& manager) = 0;
 
-
-    virtual std::function<Object *(BaseType*)> getAlloc() {
-        return [](BaseType*){
-            return nullptr;
-        };
-    }
     
     virtual  std::function<void (Object **)> getReadBarrier (){
         return [](Object **ref){
@@ -44,7 +39,7 @@ protected:
     Heap() = default;
 };
 
-void recursiveMarkObject(Object* obj,ObjectColor color);
+void recursiveMarkObject(Object* obj,std::function<bool(Object*)> match);
 
 template <typename Visitor>
 void walkHeapRange(char* start,const char* end,Visitor visitor){ 
@@ -62,6 +57,12 @@ void walkHeapRange(char* start,const char* end,Visitor visitor){
             }
         }
 }
-
-
+/**
+ * 处理Object Field中的所有Forwarding
+ */
+void fixObjectForwarding(Object* obj);
+/**
+ * 处理所有stack中的Forwading
+ */
+void fixStackForwarding(const MutatorManager& manager);
 #endif
