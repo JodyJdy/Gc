@@ -7,14 +7,14 @@ MarkCompactHeap::MarkCompactHeap(const size_t heapSize) {
     std::memset(heapStart, 0, heapSize);
 }
 
+MarkCompactHeap::MarkCompactHeap(char* heapFrom,size_t heapSize){
+    heapStart =  heapFrom;
+    heapEnd = heapStart + heapSize;
+    totalSize = heapSize;
+    std::memset(heapStart, 0, heapSize);
+}
 MarkCompactHeap::~MarkCompactHeap() {
     delete[] heapStart;
-}
-
-template <typename Visitor>
-void MarkCompactHeap::walkHeap(Visitor visitor) const {
-    char* end = heapStart + allocSize;
-    walkHeapRange(heapStart,end,visitor);
 }
 
 Object* MarkCompactHeap::allocate(BaseType* type) {
@@ -35,10 +35,18 @@ bool MarkCompactHeap::isInHeap(const void* ptr) const {
 
 
 void MarkCompactHeap::markObject(Object* obj) {
-    if (obj == nullptr || !isInHeap(obj)) {
-        return;
-    }
-    recursiveMarkObject(obj,ObjectColor::BLACK);
+    auto match = [this](Object* o) {
+        if (o == nullptr || !this->isInHeap(o)) {
+            return false;
+        }
+        //如果颜色匹配直接结束，防止递归无法结束
+        if (o->color != ObjectColor::BLACK) {
+            o->color = ObjectColor::BLACK;
+            return true;
+        }
+        return false;
+    };
+    recursiveMarkObject(obj,match);
 }
 
 void MarkCompactHeap::markPhase(const MutatorManager& manager) {
@@ -49,34 +57,6 @@ void MarkCompactHeap::markPhase(const MutatorManager& manager) {
             }
         }
     }
-}
-//修正栈中的引用
-static void fixStack(const MutatorManager& manager){
-    for (auto& m : manager.mutators) {
-        for (Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object*& obj : f->stack) {
-                //含有转发地址，说明在from区域
-                if(obj != nullptr && obj->forwarding){
-                    obj = obj->forwarding;
-                }
-            }
-        }
-    }
-} 
-static void fixHeap(Object* obj) {
-    auto match = [](const Object*) {
-        return true;
-    };
-    auto fieldVisitor = [](Object* src, const size_t index, const Object* field, const bool objField) {
-        if (field && field->forwarding) {
-            if (objField) {
-                writeField(src,index,GcValue(field->forwarding));
-            } else {
-                writeItem(src,index,GcValue(field->forwarding));
-            }
-        }
-    };
-    walkObjectField(false,obj,match,fieldVisitor);
 }
 void MarkCompactHeap::calForwardingAddress(){
     //记录下一个可用的地址
@@ -110,10 +90,10 @@ void MarkCompactHeap::movingPhase()  {
 
 void MarkCompactHeap::fixHeapReferences(const MutatorManager& manager) const {
     walkHeap([](Object* obj) {
-         fixHeap(obj);
+         fixObjectForwarding(obj);
      });
     //修正栈中对象的引用
-    fixStack(manager);
+    fixStackForwarding(manager);
 }
 
 void MarkCompactHeap::collect(MutatorManager& manager) {
