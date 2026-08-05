@@ -29,6 +29,7 @@ public:
     [[nodiscard]] size_t totalBytes() const override;
     [[nodiscard]] size_t objectCount() const override;
 
+    bool inHeap(const void* ptr) const;
     bool isInYoungGen(const void* ptr) const;
     bool isInOldGen(const void* ptr) const;
 
@@ -36,6 +37,11 @@ private:
     MarkCopyHeap* youngGen;
     MarkCompactHeap* oldGen;
     RememberedSet rememberedSet;
+    char* heap;
+    size_t totalSize = 0;
+
+    void markObject(Object* obj);
+    void markPhase(const MutatorManager& manager);
 
     // 晋升阈值：对象年龄超过此值时晋升到老年代
     static constexpr uint8_t TENURE_THRESHOLD = 3;
@@ -44,9 +50,12 @@ private:
 
     int youngCollectCount = 0;
 
-    // 将年轻代中年龄达标的对象晋升到老年代
-    void promoteTenuredObjects(MutatorManager& manager);
     void fixRememberSetReferences();
+    void markYoung(MutatorManager& manager);
+    //是否需要将移动到老年代的对象设置为黑色
+    void copyYoung(bool setBlack);
+
+    void rebuildRememberSet();
 };
 
 #endif
