@@ -9,6 +9,7 @@
 class MarkCopyHeap : public Heap {
 public:
     explicit MarkCopyHeap(size_t heapSize);
+    explicit MarkCopyHeap(char* heapFrom,size_t heapSize);
     ~MarkCopyHeap() override;
 
     MarkCopyHeap(const MarkCopyHeap&) = delete;
@@ -23,7 +24,10 @@ public:
     [[nodiscard]] size_t objectCount() const override;
 
     template <typename Visitor>
-    void walkHeap(char* start,Visitor visitor) const;
+    void walkHeap(char* start,Visitor visitor) const {
+        const char* end = start + semiSize;
+        walkHeapRange(start,end,visitor);
+    }
 
     void fixHeapReferences(const MutatorManager& manager) const;
     void markPhase(const MutatorManager& manager);
