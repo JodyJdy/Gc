@@ -7,6 +7,7 @@
 class MarkSweepHeap : public Heap {
 public:
     explicit MarkSweepHeap(size_t heapSize);
+    explicit MarkSweepHeap(char* heapFrom,size_t heapSize);
     ~MarkSweepHeap() override;
 
     MarkSweepHeap(const MarkSweepHeap&) = delete;
@@ -20,15 +21,20 @@ public:
     [[nodiscard]] size_t objectCount() const override;
     [[nodiscard]] bool isInHeap(const void* ptr) const;
 
+    template <typename Visitor>
+    void walkHeap(Visitor visitor) const {
+        const std::vector<std::pair<char*, char*>> usedRanges = freeList.usedRanges(heapStart,heapEnd);
+
+        for (const auto&[fst, snd] : usedRanges) {
+            walkHeapRange(fst,snd,visitor);
+        }
+    }
 private:
     char* heapStart;
     char* heapEnd;
     size_t totalSize;
 
     FreeList freeList;
-
-    template <typename Visitor>
-    void walkHeap(Visitor visitor) const;
 
     void markPhase(const MutatorManager& manager);
     void markObject(Object* obj) const;
