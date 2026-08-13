@@ -25,7 +25,7 @@
 #define  IS_OBJ(type)   (type) == OBJECT
 //字段占用空间
 constexpr  uint8_t SPACES[TYPE_NUM] ={
-   1,1,1,2,4,8,0
+   1,1,1,2,4,POINTER_SIZE,0
 };
 
 /**

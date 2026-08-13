@@ -1,12 +1,26 @@
 #include "../include/heap.h"
 #include "../include/object.h"
 #include <functional>
+#include <stack>
 
 
-void recursiveMarkObject(Object* obj,std::function<bool(Object*)> match){
-    //标记对象的工作已经在match 中完成
-    auto visitor =  [](Object*,size_t,Object*,bool){};
-    walkObjectField(true,obj,match,visitor);
+std::function<void(Object* obj,size_t,Object* field,bool objField)> workAddFieldFunc(std::stack<Object*> &stack) {
+    return [&stack](Object*,size_t, Object* field,bool ) {
+        if (field) {
+            stack.push(field);
+        }
+    };
+}
+
+void processWorkList(std::stack<Object*>& workList, const std::function<bool(Object*)> &preprocess, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &processField, const std::function<void(Object*)> &postProcess) {
+    while (!workList.empty()) {
+        Object* obj = workList.top();
+        workList.pop();
+        if (preprocess(obj)) {
+            walkObjectField(false,obj,[](Object*){return true;},processField);
+        }
+        postProcess(obj);
+    }
 }
 
 
@@ -34,6 +48,30 @@ void fixStackForwarding(const MutatorManager& manager){
                 //含有转发地址，进行替换
                 if(obj != nullptr && obj->forwarding){
                     obj = obj->forwarding;
+                }
+            }
+        }
+    }
+}
+void initRoots(std::stack<Object*>& workList,const MutatorManager& manager) {
+    for (auto& m : manager.mutators) {
+        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
+            for (Object* obj : f->stack) {
+                if (obj) {
+                   workList.push(obj);
+                }
+            }
+        }
+    }
+}
+
+void initRootsColor(std::stack<Object*>& workList,const MutatorManager& manager, const ObjectColor color){
+    for (auto& m : manager.mutators) {
+        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
+            for (Object* obj : f->stack) {
+                if (obj) {
+                    obj->color = color;
+                    workList.push(obj);
                 }
             }
         }

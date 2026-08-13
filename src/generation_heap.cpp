@@ -37,6 +37,7 @@ Object* GenerationalHeap::allocate(BaseType* type) {
     return obj;
 }
 
+
 std::function<void(Object*, Object**, Object*)> GenerationalHeap::getWriteBarrier() {
     return [this](Object* src, Object** ref, Object* val) {
         // 执行写入
@@ -108,40 +109,33 @@ void GenerationalHeap::youngCollect(MutatorManager& manager) {
     manager.resumeAll();
 }
 
-void GenerationalHeap::markObject(Object* obj){
-    auto match = [this](Object* o) {
+void GenerationalHeap::markPhase(const MutatorManager& manager){
+    std::stack<Object*> workList;
+    //初始化根节点
+    initRoots(workList,manager);
+    auto process = [this](Object* o) {
         if (o == nullptr || !this->inHeap(o)) {
             return false;
         }
-        //如果颜色匹配直接结束，防止递归无法结束
+        //如果颜色匹配直接结束，防止无法结束
         if (o->color != ObjectColor::BLACK) {
             o->color = ObjectColor::BLACK;
             return true;
         }
         return false;
     };
-    recursiveMarkObject(obj,match);
-}
-
-void GenerationalHeap::markPhase(const MutatorManager& manager){
-    for (auto& m : manager.mutators) {
-        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object* obj : f->stack) {
-                markObject(obj);
-            }
-        }
-    }
+    processWorkList(workList,process,workAddFieldFunc(workList));
 }
 
 void GenerationalHeap::rebuildRememberSet(){
     auto match = [](const Object*) {return true;};
-    auto fieldVisitor = [this](Object* obj, const size_t , Object * field,bool) {
+    auto fieldVisitor = [this](Object* obj, const size_t , const Object * field,bool) {
         //存在 老年代对象-> 新生代的引用
         if(field && this->isInYoungGen(field)){
             this->rememberedSet.add(obj);
         }
     };
-    oldGen->walkHeap([this,&match,&fieldVisitor](Object* obj){
+    oldGen->walkHeap([&match,&fieldVisitor](Object* obj){
         walkObjectField(false,obj,match,fieldVisitor);
     });
 }
@@ -180,7 +174,7 @@ void GenerationalHeap::collect(MutatorManager& manager) {
 void GenerationalHeap::fixRememberSetReferences() {
     //修正记忆集中的引用，让老年代指向年轻对象的新地址
     auto match = [](const Object*) {return true;};
-    auto fieldVisitor = [this](Object* obj, const size_t index , Object * field,bool objField) {
+    auto fieldVisitor = [this](Object* obj, const size_t index , const Object * field, const bool objField) {
         if (!isInYoungGen(field)) {
             return;
         }
@@ -198,14 +192,14 @@ void GenerationalHeap::fixRememberSetReferences() {
     });
 }
 
-size_t GenerationalHeap::usedBytes() const {
+size_t GenerationalHeap::usedBytes()  {
     return youngGen->usedBytes() + oldGen->usedBytes();
 }
 
-size_t GenerationalHeap::totalBytes() const {
+size_t GenerationalHeap::totalBytes()  {
     return youngGen->totalBytes() + oldGen->totalBytes();
 }
 
-size_t GenerationalHeap::objectCount() const {
+size_t GenerationalHeap::objectCount()  {
     return youngGen->objectCount() + oldGen->objectCount();
 }

@@ -13,9 +13,6 @@ Type* makePersonType() {
          makeSelfField("next")});
     return t;
 }
-
-std::atomic<bool> running{true};
-
 }
 
 void testMarkSweep() {
@@ -33,22 +30,11 @@ void testMarkSweep() {
         return obj;
     };
 
-    auto read_barrier = [](Object** obj) {};
-    auto write_barrier = [](Object*,Object** ref, Object* dst) {
-        if (ref == nullptr) {
-            return;
-        }
-        if (*ref == nullptr) {
-            return;
-        }
-        *ref = dst;
-    };
-
-    MutatorManager manager(1, alloc, read_barrier, write_barrier);
+    MutatorManager manager(1, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
     manager.start();
 
     int gcCount = 0;
-    for (int i = 0; i < 10 && running.load(); ++i) {
+    for (int i = 0; i < 5; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1500));
         heap.collect(manager);
         ++gcCount;
@@ -57,25 +43,80 @@ void testMarkSweep() {
                   << ", objects=" << heap.objectCount() << std::endl;
     }
 
-    running.store(false);
-    manager.stopTheWorld();
-
     std::cout << "\n=== Final Heap State ===" << std::endl;
     std::cout << "Total GC cycles: " << gcCount << std::endl;
     std::cout << "Objects alive: " << heap.objectCount() << std::endl;
     std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
 }
 
-int main() {
-    testMarkSweep();
+void testConcurrentMarkSweep() {
+    Type* personType = makePersonType();
+    constexpr size_t HEAP_SIZE = 1024 * 1024 * 16;
+    ConcurrentMarkSweepHeap heap(HEAP_SIZE);
+
+    auto alloc = [&heap,&personType]() -> Object* {
+        Object* obj = heap.allocate(personType);
+        if (obj == nullptr) {
+            return nullptr;
+        }
+        GcValue age{(rand() % 100)};
+        writeField(obj, 0, age);
+        return obj;
+    };
+
+    MutatorManager manager(10, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
+    manager.start();
+
+    int gcCount = 0;
+    for (int i = 0; i < 5; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        heap.collect(manager);
+        ++gcCount;
+        std::cout << "[Main] GC #" << gcCount << " completed. "
+                  << "Heap used=" << heap.usedBytes() << "/" << heap.totalBytes()
+                  << ", objects=" << heap.objectCount() << std::endl;
+    }
+
+    std::cout << "再次gc" << std::endl;
+    manager.stopAll();
+
+    heap.collect(manager);
+    std::cout << "再次gc" << std::endl;
+    heap.collect(manager);
+
+    std::cout << "再次gc" << std::endl;
+    heap.collect(manager);
+    std::cout << "\n=== Final Heap State ===" << std::endl;
+    std::cout << "Total GC cycles: " << gcCount << std::endl;
+    std::cout << "Objects alive: " << heap.objectCount() << std::endl;
+    std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
+}
+void testObjectCreate() {
     Type* personType = makePersonType();
     constexpr size_t HEAP_SIZE = 1024 * 1024;
     MarkSweepHeap heap(HEAP_SIZE);
-    auto obj1 = heap.allocate(personType);
-    auto obj2 = heap.allocate(personType);
+    const auto obj1 = heap.allocate(personType);
+    const auto obj2 = heap.allocate(personType);
     writeField(obj1,0,GcValue(32));
     writeField(obj2,0,GcValue(34));
-    auto ref = pickRandomField(obj1);
+    const auto ref = pickRandomField(obj1);
     *ref = obj2;
     obj1->print();
+}
+std::atomic<int> counter{0};
+
+void worker() {
+    for (int i = 0; i < 100000; ++i) {
+        int old;
+        do {
+            old = counter.load(std::memory_order_relaxed);
+        } while (!counter.compare_exchange_weak(
+            old, old + 1,
+            std::memory_order_relaxed));
+    }
+}
+
+
+int main() {
+    testConcurrentMarkSweep();
 }

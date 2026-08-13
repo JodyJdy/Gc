@@ -2,6 +2,8 @@
 #define GC_HEAP_H
 
 #include<functional>
+#include <stack>
+
 #include "type.h"
 #include "object.h"
 #include "mutator.h"
@@ -31,16 +33,26 @@ public:
         };
     }
 
-    [[nodiscard]] virtual size_t usedBytes() const = 0;
-    [[nodiscard]] virtual size_t totalBytes() const = 0;
-    [[nodiscard]] virtual size_t objectCount() const = 0;
+    [[nodiscard]] virtual size_t usedBytes()  = 0;
+    [[nodiscard]] virtual size_t totalBytes()  = 0;
+    [[nodiscard]] virtual size_t objectCount()  = 0;
 
 protected:
     Heap() = default;
 };
 
-void recursiveMarkObject(Object* obj,std::function<bool(Object*)> match);
+std::function<void(Object* obj,size_t,Object* field,bool objField)> workAddFieldFunc(std::stack<Object*> &stack);
+const std::function<void(Object*)> defaultPostProcess = [](Object*){};
+const std::function<bool(Object*)> defaultPreProcess = [](Object*){return true;};
 
+/**
+ * 处理工作列表
+ * @param workList
+ * @param preprocess  前置处理
+ * @param processField 处理对象的field
+ * @param postProcess  field处理完后的后置处理
+ */
+void processWorkList(std::stack<Object*>& workList, const std::function<bool(Object*)> &preprocess, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &processField, const std::function<void(Object*)> &postProcess = defaultPostProcess);
 template <typename Visitor>
 void walkHeapRange(char* start,const char* end,Visitor visitor){ 
         char* cursor = start;
@@ -62,7 +74,16 @@ void walkHeapRange(char* start,const char* end,Visitor visitor){
  */
 void fixObjectForwarding(Object* obj);
 /**
- * 处理所有stack中的Forwading
+ * 处理所有stack中的Forwarding
  */
 void fixStackForwarding(const MutatorManager& manager);
+
+/**
+ *初始化根节点，不设置颜色
+ */
+void initRoots(std::stack<Object*>& workList,const MutatorManager& manager);
+/**
+ *初始化根节点并设置颜色
+ */
+void initRootsColor(std::stack<Object*>& workList,const MutatorManager& manager,ObjectColor color);
 #endif

@@ -18,9 +18,9 @@ public:
     Object* allocate(BaseType* type) override;
     void collect(MutatorManager& manager) override;
 
-    [[nodiscard]] size_t usedBytes() const override;
-    [[nodiscard]] size_t totalBytes() const override;
-    [[nodiscard]] size_t objectCount() const override;
+    [[nodiscard]] size_t usedBytes()  override;
+    [[nodiscard]] size_t totalBytes()  override;
+    [[nodiscard]] size_t objectCount()  override;
     [[nodiscard]] bool isInHeap(const void* ptr) const;
     void fixHeapReferences(const MutatorManager& manager) const;
 
@@ -43,7 +43,6 @@ private:
 
 
     void markPhase(const MutatorManager& manager);
-    void markObject(Object* obj);
 
     friend class MutatorManager;
 };

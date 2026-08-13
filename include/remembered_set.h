@@ -25,18 +25,8 @@ public:
 
     template<typename Visitor>
     void forEach(Visitor visitor) {
-        // 拷贝一份快照，避免在持锁期间调用外部代码
-        std::vector<Object*> snapshot;
-        {
-            std::lock_guard<std::mutex> lock(mtx);
-            snapshot.reserve(set.size());
-            for (auto* obj : set) {
-                snapshot.push_back(obj);
-            }
-        }
-
         // 不持有锁地执行回调
-        for (auto* obj : snapshot) {
+        for (auto* obj : set) {
             visitor(obj);
         }
     }

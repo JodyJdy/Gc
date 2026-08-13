@@ -34,29 +34,23 @@ bool MarkCompactHeap::isInHeap(const void* ptr) const {
 }
 
 
-void MarkCompactHeap::markObject(Object* obj) {
-    auto match = [this](Object* o) {
+void MarkCompactHeap::markPhase(const MutatorManager& manager) {
+    std::stack<Object*> workList;
+    //初始化根节点
+    initRoots(workList,manager);
+    auto process = [this](Object* o) {
         if (o == nullptr || !this->isInHeap(o)) {
             return false;
         }
-        //如果颜色匹配直接结束，防止递归无法结束
-        if (o->color != ObjectColor::BLACK) {
-            o->color = ObjectColor::BLACK;
+        //如果颜色匹配直接结束
+        if (!isBlack(o)) {
+            markBlack(o);
             return true;
         }
         return false;
     };
-    recursiveMarkObject(obj,match);
-}
 
-void MarkCompactHeap::markPhase(const MutatorManager& manager) {
-    for (auto& m : manager.mutators) {
-        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object* obj : f->stack) {
-                markObject(obj);
-            }
-        }
-    }
+    processWorkList(workList,process,workAddFieldFunc(workList));
 }
 void MarkCompactHeap::calForwardingAddress(){
     //记录下一个可用的地址
@@ -112,15 +106,15 @@ void MarkCompactHeap::collect(MutatorManager& manager) {
     manager.resumeAll();
 }
 
-size_t MarkCompactHeap::usedBytes() const {
+size_t MarkCompactHeap::usedBytes()  {
     return allocSize;
 }
 
-size_t MarkCompactHeap::totalBytes() const {
+size_t MarkCompactHeap::totalBytes()  {
     return totalSize;
 }
 
-size_t MarkCompactHeap::objectCount() const {
+size_t MarkCompactHeap::objectCount()  {
     size_t count = 0;
     walkHeap([&count](Object* obj) {
         ++count;

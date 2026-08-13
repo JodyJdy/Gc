@@ -80,7 +80,6 @@ enum Mutator_Action
     ALLOC_OBJ,
     DELETE_OBJ,
     READ_OBJ_FIELD,
-    READ_OBJ,
     WRITE_OBJ_FIELD,
     WRITE_OBJ,
     CREATE_FRAME,
@@ -91,7 +90,6 @@ inline const char* actionName(const int action) {
     switch (action) {
         case ALLOC_OBJ:    return "ALLOC";
         case DELETE_OBJ:   return "DELETE";
-        case READ_OBJ:     return "READ";
         case WRITE_OBJ:    return "WRITE";
         case CREATE_FRAME: return "NEW_FRAME";
         case DELETE_FRAME: return "DEL_FRAME";
@@ -130,7 +128,7 @@ struct MutatorLogger {
 Object** pickRandomField(Object* obj);
 
 #define MUTATOR_LOG(id, msg) do {                                    \
-    std::lock_guard<std::mutex> _l(MutatorLogger::coutMtx());        \
+     std::lock_guard<std::mutex> _l(MutatorLogger::coutMtx());        \
     std::cout << "[Mutator " << (id) << "] " << msg << std::endl;    \
 } while (0)
 
@@ -139,6 +137,7 @@ struct Mutator
     size_t id = 0;
     Frame *frame = nullptr;
     STWController &ctrl;
+    bool exit = false;
 
     explicit Mutator(STWController &ctrl, const size_t id = 0) : ctrl(ctrl), id(id)
     {
@@ -179,18 +178,6 @@ struct Mutator
 #endif
     }
 
-    void read_obj() const {
-        if (!frame || frame->stack.empty() || !readBarrier)
-        {
-            return;
-        }
-        const int pick = randomRange(frame->stack.size());
-        #ifdef MUTATOR_LOG_VERBOSE
-            MUTATOR_LOG(id, "read stack[" << pick<<"] obj");
-        #endif
-       readBarrier(&frame->stack[pick]);
-    }
-
     void read_obj_field()const {
         if (!frame || frame->stack.empty() || !readBarrier)
         {
@@ -213,7 +200,8 @@ struct Mutator
         #ifdef MUTATOR_LOG_VERBOSE
                 MUTATOR_LOG(id, "write obj [" << src<<"]");
         #endif
-        writeBarrier(nullptr,&frame->stack[src],alloc());
+        //更新栈里面的内容不添加写屏障
+        frame->stack[src] = alloc();
     }
 
     void writeObj_field() const {
@@ -293,12 +281,12 @@ struct Mutator
 
     void run()
     {
-        const std::vector<int> actions{ALLOC_OBJ,DELETE_OBJ,READ_OBJ_FIELD, READ_OBJ,WRITE_OBJ_FIELD, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
-        const std::vector<int> weights{15,10,20,15,15,15,5, 5};
+        const std::vector<int> actions{ALLOC_OBJ,DELETE_OBJ,READ_OBJ_FIELD, WRITE_OBJ_FIELD, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
+        const std::vector<int> weights{15,10,20,20,15,5, 5};
         WeightRandom action_generator(actions, weights);
 
         MUTATOR_LOG(id, "started");
-        while (true)
+        while (!exit)
         {
             const int action = action_generator.next();
             if (!this->frame)
@@ -315,9 +303,6 @@ struct Mutator
                 break;
             case READ_OBJ_FIELD:
                 this->read_obj_field();
-                break;
-            case READ_OBJ:
-                this->read_obj();
                 break;
             case WRITE_OBJ:
                 this->writeObj();
@@ -337,6 +322,8 @@ struct Mutator
             stopTheWorld();
             std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_MS));
         }
+
+        MUTATOR_LOG(id, "exit");
     }
 };
 
@@ -372,6 +359,9 @@ public:
 
     void stopTheWorld()
     {
+        if (exit) {
+            return;
+        }
         std::unique_lock lock(controller.mtx);
         {
             std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
@@ -390,6 +380,9 @@ public:
 
     void resumeAll()
     {
+        if (exit) {
+            return;
+        }
         std::unique_lock lock(controller.mtx);
         controller.stop_requested = false;
         controller.stw.notify_all();
@@ -403,10 +396,22 @@ public:
     }
 
     void stopAll(){
-        resumeAll();
+        for (auto& m : mutators) {
+            m.exit = true;
+        }
+        for (auto& t : threads) {
+           t.join();
+        }
+        threads.clear();
+        exit = true;
+    }
+
+    ~MutatorManager() {
+        stopAll();
     }
 
 private:
+    bool exit = false;
     STWController controller;
     std::vector<std::thread> threads;
 };

@@ -19,9 +19,9 @@ public:
     void collect(MutatorManager& manager) override;
 
     [[nodiscard]] bool isInHeap(const void* ptr) const;
-    [[nodiscard]] size_t usedBytes() const override;
-    [[nodiscard]] size_t totalBytes() const override;
-    [[nodiscard]] size_t objectCount() const override;
+    [[nodiscard]] size_t usedBytes()  override;
+    [[nodiscard]] size_t totalBytes()  override;
+    [[nodiscard]] size_t objectCount()  override;
 
     template <typename Visitor>
     void walkHeap(char* start,Visitor visitor) const {
@@ -31,7 +31,6 @@ public:
 
     void fixHeapReferences(const MutatorManager& manager) const;
     void markPhase(const MutatorManager& manager);
-    void markObject(Object* obj);
     void copyPhase() const;
     //翻转from,to
     void switchHeap(){

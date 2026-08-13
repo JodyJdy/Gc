@@ -25,9 +25,9 @@ public:
 
     std::function<void(Object*, Object**, Object*)> getWriteBarrier() override;
 
-    [[nodiscard]] size_t usedBytes() const override;
-    [[nodiscard]] size_t totalBytes() const override;
-    [[nodiscard]] size_t objectCount() const override;
+    [[nodiscard]] size_t usedBytes() override;
+    [[nodiscard]] size_t totalBytes()  override;
+    [[nodiscard]] size_t objectCount() override;
 
     bool inHeap(const void* ptr) const;
     bool isInYoungGen(const void* ptr) const;
@@ -40,7 +40,6 @@ private:
     char* heap;
     size_t totalSize = 0;
 
-    void markObject(Object* obj);
     void markPhase(const MutatorManager& manager);
 
     // 晋升阈值：对象年龄超过此值时晋升到老年代
@@ -52,8 +51,11 @@ private:
 
     void fixRememberSetReferences();
     void markYoung(MutatorManager& manager);
-    //是否需要将移动到老年代的对象设置为黑色
+
     void copyYoung(bool setBlack);
+
+    //是否需要将移动到老年代的对象设置为黑色
+    void copyYoung(bool setBlack) const;
 
     void rebuildRememberSet();
 };

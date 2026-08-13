@@ -143,3 +143,39 @@ std::vector<std::pair<char*, char*>> FreeList::usedRanges(char* heapStart,char* 
     }
     return std::move(ranges);
 }
+
+ConcurrentFreeList::ConcurrentFreeList() {
+}
+
+
+void ConcurrentFreeList::initialize(char *start, const size_t totalSize) {
+    std::lock_guard<std::mutex> lock_guard(this->mtx);
+    this->freeList.initialize(start, totalSize);
+}
+
+void * ConcurrentFreeList::allocate(const size_t size) {
+    std::lock_guard lock_guard(this->mtx);
+    return this->freeList.allocate(size);
+}
+
+void ConcurrentFreeList::deallocate(void *ptr, const size_t size) {
+    std::lock_guard lock_guard(this->mtx);
+    this->freeList.deallocate(ptr, size);
+}
+
+void ConcurrentFreeList::batchDeallocate(const std::vector<std::pair<void *, size_t>> &blocks) {
+    std::lock_guard lock_guard(this->mtx);
+    for (const auto&[fst, snd] : blocks) {
+        this->freeList.deallocate(fst, snd);
+    }
+}
+
+void ConcurrentFreeList::coalesce()  {
+    std::lock_guard lock_guard(this->mtx);
+    this->freeList.coalesce();
+}
+
+std::vector<std::pair<char *, char *>> ConcurrentFreeList::usedRanges(char *heapStart, char *heapEnd)  {
+    std::lock_guard lock_guard(this->mtx);
+    return this->freeList.usedRanges(heapStart, heapEnd);
+}

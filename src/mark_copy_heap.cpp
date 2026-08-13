@@ -39,29 +39,24 @@ bool MarkCopyHeap::isInHeap(const void* ptr) const {
     return p >= fromStart && p < fromEnd;
 }
 
-void MarkCopyHeap::markObject(Object* obj) {
-    auto match = [this](Object* o) {
+
+void MarkCopyHeap::markPhase(const MutatorManager& manager) {
+
+    std::stack<Object*> workList;
+    //初始化根节点
+    initRoots(workList,manager);
+    auto process = [this](Object* o) {
         if (o == nullptr || !this->isInHeap(o)) {
             return false;
         }
-        //如果颜色匹配直接结束，防止递归无法结束
-        if (o->color != ObjectColor::BLACK) {
-            o->color = ObjectColor::BLACK;
+        //如果颜色匹配直接结束
+        if (!isBlack(o)) {
+            markBlack(o);
             return true;
         }
         return false;
     };
-    recursiveMarkObject(obj,match);
-}
-
-void MarkCopyHeap::markPhase(const MutatorManager& manager) {
-    for (auto& m : manager.mutators) {
-        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object* obj : f->stack) {
-                markObject(obj);
-            }
-        }
-    }
+    processWorkList(workList,process,workAddFieldFunc(workList));
 }
 
 void MarkCopyHeap::copyPhase() const {
@@ -103,7 +98,7 @@ void MarkCopyHeap::collect(MutatorManager& manager) {
     manager.resumeAll();
 }
 
-size_t MarkCopyHeap::usedBytes() const {
+size_t MarkCopyHeap::usedBytes()  {
     size_t used = 0;
     walkHeap(fromStart,[&used](const Object* obj) {
         used += objectSize(obj->type);
@@ -111,11 +106,11 @@ size_t MarkCopyHeap::usedBytes() const {
     return used;
 }
 
-size_t MarkCopyHeap::totalBytes() const {
+size_t MarkCopyHeap::totalBytes()  {
     return semiSize;
 }
 
-size_t MarkCopyHeap::objectCount() const {
+size_t MarkCopyHeap::objectCount()  {
     size_t count = 0;
     walkHeap(fromStart,[&count](Object* obj) {
         ++count;

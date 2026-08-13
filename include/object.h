@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iostream>
+#include <ostream>
 
 #include "object.h"
 
@@ -93,6 +95,18 @@ public:
     void print() const;
 };
 
+inline std::ostream& operator<<(std::ostream & lhs, const ObjectColor rhs) {
+    switch (rhs) {
+       case ObjectColor::WHITE:
+            return lhs << "WHITE";
+            case ObjectColor::GRAY:
+            return lhs << "GRAY";
+            case ObjectColor::BLACK:
+            return lhs << "BLACK";
+    }
+    return lhs << "UNKNOWN";
+}
+
 inline constexpr auto NULL_POINTER = nullptr;
 
 [[nodiscard]] inline size_t objectSize(const BaseType* type) {
@@ -114,4 +128,26 @@ Object** itemAddress(Object* array,size_t index);
 [[nodiscard]] GcValue readItem(Object* obj, size_t index);
 
 void walkObjectField(bool recursive,Object * obj,std::function<bool(Object*)> match,  std::function<void(Object* obj,size_t,Object* field,bool objField)> fieldVisitor);
+
+
+inline void markBlack(Object* obj) {
+    obj->color = ObjectColor::BLACK;
+}
+inline void markWhite(Object* obj) {
+    obj->color = ObjectColor::WHITE;
+}
+inline void markGray(Object* obj) {
+    obj->color = ObjectColor::GRAY;
+}
+inline bool isBlack(const Object* obj) {
+    return obj->color == ObjectColor::BLACK;
+}
+inline bool isWhite(const Object* obj) {
+   return obj->color == ObjectColor::WHITE;
+}
+inline bool isGray(const Object* obj) {
+    return obj->color == ObjectColor::GRAY;
+}
+
+
 #endif //GC_OBJECT_H
