@@ -3,7 +3,10 @@
 #include <thread>
 #include <chrono>
 #include <atomic>
+#include <cstring>
 #include <vector>
+
+#include "mark_copy_heap.h"
 
 namespace {
 Type* makePersonType() {
@@ -68,7 +71,7 @@ void testConcurrentMarkSweep() {
     manager.start();
 
     int gcCount = 0;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 25; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1500));
         heap.collect(manager);
         ++gcCount;
@@ -77,15 +80,8 @@ void testConcurrentMarkSweep() {
                   << ", objects=" << heap.objectCount() << std::endl;
     }
 
-    std::cout << "再次gc" << std::endl;
     manager.stopAll();
 
-    heap.collect(manager);
-    std::cout << "再次gc" << std::endl;
-    heap.collect(manager);
-
-    std::cout << "再次gc" << std::endl;
-    heap.collect(manager);
     std::cout << "\n=== Final Heap State ===" << std::endl;
     std::cout << "Total GC cycles: " << gcCount << std::endl;
     std::cout << "Objects alive: " << heap.objectCount() << std::endl;
@@ -116,7 +112,43 @@ void worker() {
     }
 }
 
+void testConcurrentMarkCopy() {
+    Type* personType = makePersonType();
+    std::cout << personType << std::endl;
+    constexpr size_t HEAP_SIZE = 1024 * 1024;
+    ConcurrentMarkCopyHeap heap(HEAP_SIZE);
+
+    auto alloc = [&heap,&personType]() -> Object* {
+        Object* obj = heap.allocate(personType);
+        if (obj == nullptr) {
+            return nullptr;
+        }
+        GcValue age{(rand() % 100)};
+        writeField(obj, 0, age);
+        return obj;
+    };
+
+    MutatorManager manager(5, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
+    manager.start();
+
+    int gcCount = 0;
+    for (int i = 0; i < 20; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        heap.collect(manager);
+        ++gcCount;
+        std::cout << "[Main] GC #" << gcCount << " completed. "
+                  << "Heap used=" << heap.usedBytes() << "/" << heap.totalBytes()
+                  << ", objects=" << heap.objectCount() << std::endl;
+    }
+
+    manager.stopAll();
+
+    std::cout << "\n=== Final Heap State ===" << std::endl;
+    std::cout << "Total GC cycles: " << gcCount << std::endl;
+    std::cout << "Objects alive: " << heap.objectCount() << std::endl;
+    std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
+}
 
 int main() {
-    testConcurrentMarkSweep();
+testConcurrentMarkCopy();
 }

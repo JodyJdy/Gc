@@ -127,7 +127,7 @@ struct MutatorLogger {
  */
 Object** pickRandomField(Object* obj);
 
-#define MUTATOR_LOG(id, msg) do {                                    \
+#define MUTATOR_LOG(id, msg) //do {                                    \
      std::lock_guard<std::mutex> _l(MutatorLogger::coutMtx());        \
     std::cout << "[Mutator " << (id) << "] " << msg << std::endl;    \
 } while (0)
@@ -144,7 +144,7 @@ struct Mutator
     }
 
     std::function<Object *()> alloc = nullptr;
-    std::function<void (Object **)> readBarrier = nullptr;
+    std::function<Object* (Object **)> readBarrier = nullptr;
     std::function<void(Object*,Object **,Object *)> writeBarrier = nullptr;
 
     void create_frame()
@@ -331,7 +331,7 @@ class MutatorManager
 {
 public:
     std::vector<Mutator> mutators;
-    explicit MutatorManager(const size_t numMutators, const std::function<Object *()> &alloc = nullptr, const std::function<void (Object **)> &readBarrier = nullptr,
+    explicit MutatorManager(const size_t numMutators, const std::function<Object *()> &alloc = nullptr, const std::function<Object* (Object **)> &readBarrier = nullptr,
                             const std::function<void(Object*,Object **, Object *)> &writeBarrier = nullptr)
     {
         controller.total_mutators = numMutators;

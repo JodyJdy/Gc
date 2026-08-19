@@ -19,7 +19,7 @@ public:
     Object* allocate(BaseType* type) override;
     void collect(MutatorManager& manager) override;
 
-    void markPhase(const MutatorManager& manager);
+    void markPhase(const MutatorManager& manager) const;
     [[nodiscard]] size_t usedBytes()  override;
     [[nodiscard]] size_t totalBytes()  override;
     [[nodiscard]] size_t objectCount()  override;
@@ -34,6 +34,7 @@ public:
         }
     }
 private:
+    bool free = true;
     char* heapStart;
     char* heapEnd;
     size_t totalSize;
@@ -48,14 +49,14 @@ private:
 
 
 
-enum class MarkPhase : uint8_t {
+enum class MarkSweepPhase : uint8_t {
     GC_IDLE,GC_INIT_MARK,GC_CONCURRENT_MARK, GC_REMARK, GC_SWEEP,GC_FINISH
 };
 
 
 class ConcurrentMarkSweepHeap : public Heap {
 public:
-    std::atomic<MarkPhase> gcPhase;
+    std::atomic<MarkSweepPhase> gcPhase;
     ObjectColor NEW_OBJ_COLOR = ObjectColor::WHITE;
 
     explicit ConcurrentMarkSweepHeap(size_t heapSize);
@@ -85,6 +86,7 @@ public:
         }
     }
 private:
+    bool free = true;
     char* heapStart;
     char* heapEnd;
     size_t totalSize;

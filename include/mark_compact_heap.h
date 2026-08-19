@@ -34,6 +34,7 @@ public:
     void calForwardingAddress();
     void movingPhase();
 private:
+    bool free = true;
     char* heapStart;
     char* heapEnd;
   

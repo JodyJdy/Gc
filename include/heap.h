@@ -20,8 +20,9 @@ public:
     virtual void collect(MutatorManager& manager) = 0;
 
     
-    virtual  std::function<void (Object **)> getReadBarrier (){
+    virtual  std::function<Object* (Object **)> getReadBarrier (){
         return [](Object **ref){
+            return *ref;
         };
     }
 

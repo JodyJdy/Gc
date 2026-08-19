@@ -50,7 +50,7 @@ private:
     int youngCollectCount = 0;
 
     void fixRememberSetReferences();
-    void markYoung(MutatorManager& manager);
+    void markYoung(const MutatorManager& manager);
 
     void copyYoung(bool setBlack);
 

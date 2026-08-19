@@ -1,6 +1,3 @@
-//
-// Created by 11542 on 2026/7/26.
-//
 
 #include "../include/type.h"
 

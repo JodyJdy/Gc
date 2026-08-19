@@ -14,6 +14,7 @@ GenerationalHeap::GenerationalHeap(const size_t youngSize, const size_t oldSize)
 GenerationalHeap::~GenerationalHeap() {
     delete youngGen;
     delete oldGen;
+    delete[] heap;
 }
 
 bool GenerationalHeap::inHeap(const void* ptr) const{
@@ -51,13 +52,13 @@ std::function<void(Object*, Object**, Object*)> GenerationalHeap::getWriteBarrie
     };
 }
 
-void GenerationalHeap::markYoung(MutatorManager& manager){
+void GenerationalHeap::markYoung(const MutatorManager& manager){
     auto match = [](const Object*) {return true;};
     auto fieldVisitor = [this](Object*, const size_t , Object * field,bool) {
         if(field == nullptr ||!isInYoungGen(field)){
             return;
         }
-        field->color = ObjectColor::BLACK;
+        markBlack(field);
     };
 
     //记忆集中的老年代对象作为额外根，标记年轻代对象,无需递归处理
@@ -74,7 +75,7 @@ void GenerationalHeap::copyYoung(bool setBlack){
         //将存活的对象复制到另一个区域
         if (obj->color == ObjectColor::BLACK) {
             const size_t size = objectSize(obj->type);
-            obj->color = ObjectColor::WHITE;
+            markWhite(obj);
             obj->age++;
             if(obj->age < TENURE_THRESHOLD){
                 obj->forwarding = reinterpret_cast<Object *>(youngGen->toStart + availablePos);
@@ -119,7 +120,7 @@ void GenerationalHeap::markPhase(const MutatorManager& manager){
         }
         //如果颜色匹配直接结束，防止无法结束
         if (o->color != ObjectColor::BLACK) {
-            o->color = ObjectColor::BLACK;
+            markBlack(o);
             return true;
         }
         return false;

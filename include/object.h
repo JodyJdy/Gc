@@ -75,7 +75,7 @@ struct GcValue {
 };
 
 enum class ObjectColor : uint8_t {
-    WHITE,
+    WHITE = 100,
     GRAY,
     BLACK,
 };
@@ -127,7 +127,7 @@ void writeItem(Object* obj, size_t index, GcValue gc);
 Object** itemAddress(Object* array,size_t index);
 [[nodiscard]] GcValue readItem(Object* obj, size_t index);
 
-void walkObjectField(bool recursive,Object * obj,std::function<bool(Object*)> match,  std::function<void(Object* obj,size_t,Object* field,bool objField)> fieldVisitor);
+void walkObjectField(bool recursive,Object * obj, const std::function<bool(Object*)> &match, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &fieldVisitor);
 
 
 inline void markBlack(Object* obj) {
@@ -147,6 +147,34 @@ inline bool isWhite(const Object* obj) {
 }
 inline bool isGray(const Object* obj) {
     return obj->color == ObjectColor::GRAY;
+}
+
+
+inline bool casForwarding(Object* obj, Object* expected, Object* new_val) {
+    return __atomic_compare_exchange_n(
+        &obj->forwarding,
+        &expected,
+        new_val,
+        false,
+        __ATOMIC_ACQ_REL,      // 成功 memory order
+        __ATOMIC_ACQUIRE       // 失败 memory order
+    );
+}
+
+inline Object* loadForwarding(const Object* obj) {
+    return __atomic_load_n(&obj->forwarding, __ATOMIC_ACQUIRE);
+}
+
+inline void storeForwarding(Object* obj, Object* val) {
+    __atomic_store_n(&obj->forwarding, val, __ATOMIC_RELEASE);
+}
+
+
+inline Object**  getForwardingFieldRef(Object* obj, Object** ref) {
+    const char* obj_address = reinterpret_cast<char*>(obj);
+    const char* field_address = reinterpret_cast<char*>(ref);
+    const auto forwarding_address = reinterpret_cast<char*>(obj->forwarding);
+    return reinterpret_cast<Object **> (field_address - obj_address + forwarding_address);
 }
 
 

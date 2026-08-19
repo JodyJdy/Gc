@@ -12,6 +12,7 @@ MarkSweepHeap::MarkSweepHeap(const size_t heapSize) {
 }
 
 MarkSweepHeap::MarkSweepHeap(char* heapFrom,size_t heapSize){
+    free = false;
     totalSize = heapSize;
     heapStart = heapFrom;
     heapEnd = heapStart + heapSize;
@@ -20,7 +21,9 @@ MarkSweepHeap::MarkSweepHeap(char* heapFrom,size_t heapSize){
 }
 
 MarkSweepHeap::~MarkSweepHeap() {
-    delete[] heapStart;
+    if (free) {
+        delete[] heapStart;
+    }
 }
 
 Object* MarkSweepHeap::allocate(BaseType* type) {
@@ -37,7 +40,7 @@ bool MarkSweepHeap::isInHeap(const void* ptr) const {
     return p >= heapStart && p < heapEnd;
 }
 
-void MarkSweepHeap::markPhase(const MutatorManager& manager) {
+void MarkSweepHeap::markPhase(const MutatorManager& manager) const {
     std::stack<Object*> workList;
     //初始化根节点
     initRoots(workList,manager);
@@ -118,6 +121,7 @@ ConcurrentMarkSweepHeap::ConcurrentMarkSweepHeap(const size_t heapSize) {
 }
 
 ConcurrentMarkSweepHeap::ConcurrentMarkSweepHeap(char *heapFrom, size_t heapSize) {
+    free = false;
     totalSize = heapSize;
     heapStart = heapFrom;
     heapEnd = heapStart + heapSize;
@@ -126,7 +130,9 @@ ConcurrentMarkSweepHeap::ConcurrentMarkSweepHeap(char *heapFrom, size_t heapSize
 }
 
 ConcurrentMarkSweepHeap::~ConcurrentMarkSweepHeap() {
-    delete[] heapStart;
+    if (free) {
+        delete[] heapStart;
+    }
 }
 
 Object * ConcurrentMarkSweepHeap::allocate(BaseType *type) {
@@ -145,7 +151,7 @@ void ConcurrentMarkSweepHeap::collect(MutatorManager &manager) {
     std::cout << "[GC ConcurrentMarkSweep] Collect Start " << std::endl;
     markPhase(manager);
     sweepPhase();
-    gcPhase.store(MarkPhase::GC_FINISH,std::memory_order_release);
+    gcPhase.store(MarkSweepPhase::GC_FINISH,std::memory_order_release);
     grayObj.clear();
     std::cout << "[GC ConcurrentMarkSweep] Collect Done " << std::endl;
 }
@@ -181,7 +187,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
     std::stack<Object*> workList;
     // 记录已经处理过的对象，防止标记无法结束
     std::unordered_set<Object*> processedSet;
-    gcPhase.store(MarkPhase::GC_INIT_MARK,std::memory_order_release);
+    gcPhase.store(MarkSweepPhase::GC_INIT_MARK,std::memory_order_release);
     //初始标记 需要stop the world
     std::cout << "[GC ConcurrentMarkSweep] Init Mark Stop The World " << std::endl;
     manager.stopTheWorld();
@@ -190,7 +196,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
 
     //开始并发标记后， 写屏障会记录变更的对象，同时新建的对象需要设置为黑色,stw结束之前进行设置
     NEW_OBJ_COLOR = ObjectColor::BLACK;
-    gcPhase.store(MarkPhase::GC_CONCURRENT_MARK,std::memory_order_release);
+    gcPhase.store(MarkSweepPhase::GC_CONCURRENT_MARK,std::memory_order_release);
     manager.resumeAll();
 
     std::cout << "[GC ConcurrentMarkSweep] Concurrent Mark " << std::endl;
@@ -225,7 +231,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
     //stw 重新标记
     manager.stopTheWorld();
     std::cout << "[GC ConcurrentMarkSweep] Remark Mark " << std::endl;
-    gcPhase.store(MarkPhase::GC_REMARK,std::memory_order_release);
+    gcPhase.store(MarkSweepPhase::GC_REMARK,std::memory_order_release);
 
     //对于grayObj重新进行标记
     grayObj.forEach([&workList](Object* obj) {
@@ -238,7 +244,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
 
     processWorkList(workList,preProcess,fieldProcess,postProcess);
     //标记完后，进入并发sweep阶段
-    gcPhase.store(MarkPhase::GC_SWEEP,std::memory_order_release);
+    gcPhase.store(MarkSweepPhase::GC_SWEEP,std::memory_order_release);
     manager.resumeAll();
 }
 
@@ -269,8 +275,11 @@ void ConcurrentMarkSweepHeap::sweepPhase() {
 
 std::function<void(Object *, Object **, Object *)> ConcurrentMarkSweepHeap::getWriteBarrier() {
     auto result = [this](Object* obj, Object** ref,  Object *newVal) {
-        if (newVal && gcPhase.load(std::memory_order_acquire) == MarkPhase::GC_CONCURRENT_MARK && isWhite(newVal)) {
-            this->grayObj.add(obj);
+        // 并发标记期间创建的新对象 一定是 黑色的，不用担心 漏标
+        //为了保证标记一开始确定可达的对象还是可达，要记录引用的旧对象
+        // 逻辑是 SATB (snapshot at the beginning)
+        if (gcPhase.load(std::memory_order_acquire) == MarkSweepPhase::GC_CONCURRENT_MARK && *ref) {
+            this->grayObj.add(*ref);
         }
         *ref = newVal;
     };

@@ -4,7 +4,6 @@
 #include "object.h"
 #include <unordered_set>
 #include <mutex>
-#include <vector>
 
 class RememberedSet {
 public:

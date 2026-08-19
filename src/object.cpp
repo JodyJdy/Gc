@@ -1,6 +1,3 @@
-//
-// Created by 11542 on 2026/7/26.
-//
 #include "../include/object.h"
 
 #include <cstring>
@@ -201,10 +198,6 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
 
 void printObject(const Object* object, std::ostream& output,
                  std::unordered_set<const Object*>& visited) {
-    if (object == nullptr) {
-        output << "null";
-        return;
-    }
     if (!visited.insert(object).second) {
         output << "<cycle:" << object << ">";
         return;
@@ -341,7 +334,7 @@ void Object::print() const {
     std::cout << '\n';
 }
 
-void walkObjectField(bool recursive,Object * obj,std::function<bool(Object*)> match,  std::function<void(Object* obj,size_t,Object* field,bool objField)> fieldVisitor){
+void walkObjectField(const bool recursive,Object * obj, const std::function<bool(Object*)> &match, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &fieldVisitor){
     if (obj == nullptr) {
         return;
     }

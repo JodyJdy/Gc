@@ -8,13 +8,16 @@ MarkCompactHeap::MarkCompactHeap(const size_t heapSize) {
 }
 
 MarkCompactHeap::MarkCompactHeap(char* heapFrom,size_t heapSize){
+    free = false;
     heapStart =  heapFrom;
     heapEnd = heapStart + heapSize;
     totalSize = heapSize;
     std::memset(heapStart, 0, heapSize);
 }
 MarkCompactHeap::~MarkCompactHeap() {
-    delete[] heapStart;
+    if (free) {
+        delete[] heapStart;
+    }
 }
 
 Object* MarkCompactHeap::allocate(BaseType* type) {
