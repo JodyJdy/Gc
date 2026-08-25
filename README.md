@@ -1,1 +1,8 @@
-    实现了单Mutator的 标记清除，标记复制，标记整理，分代回收算法，以及 多Mutator的 并发标记清除，并发标记复制，并发标记整理算法
+实现了垃圾回收算法:
+* MarkSweep
+* ConcurrentMarkSweep
+* MarkCopy
+* ConcurrentMarkCopy
+* MarkCompact
+* ConcurrentMarkCompact
+* Generational
