@@ -111,7 +111,7 @@ struct STWController
     size_t total_mutators = 0;
 };
 
-#define SLEEP_MS 200
+#define SLEEP_MS 100
 
 #define MUTATOR_LOG_VERBOSE
 
@@ -132,14 +132,21 @@ Object** pickRandomField(Object* obj);
     std::cout << "[Mutator " << (id) << "] " << msg << std::endl;    \
 } while (0)
 
+
+struct Mutator;
+//全局mutator
+extern std::vector<Mutator> mutators;
+
 struct Mutator
 {
     size_t id = 0;
     Frame *frame = nullptr;
     STWController &ctrl;
     bool exit = false;
+    std::unique_ptr<std::recursive_mutex> mtx =
+        std::make_unique<std::recursive_mutex>();
 
-    explicit Mutator(STWController &ctrl, const size_t id = 0) : ctrl(ctrl), id(id)
+    explicit Mutator(STWController &ctrl, const size_t id = 0) : id(id), ctrl(ctrl)
     {
     }
 
@@ -147,7 +154,7 @@ struct Mutator
     std::function<Object* (Object **)> readBarrier = nullptr;
     std::function<void(Object*,Object **,Object *)> writeBarrier = nullptr;
 
-    void create_frame()
+    void createFrame()
     {
         if (frame && frame->stack.size() < MAX_FRAME_SIZE / 2)
         {
@@ -163,32 +170,36 @@ struct Mutator
 #endif
     }
 
-    void delete_frame()
+    void deleteFrame()
     {
-        if (!frame || !frame->prev || frame->stack.size() >= MAX_FRAME_SIZE / 2)
+        if (!frame || !frame->prev || frame->stack.size() < MAX_FRAME_SIZE / 2)
         {
             return;
         }
-        Frame *delete_f = frame;
+        const Frame *delF = frame;
         frame->prev->next = nullptr;
         frame = frame->prev;
-        delete delete_f;
+        delete delF;
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "delete frame");
 #endif
     }
 
-    void read_obj_field()const {
+    void readObjField() const {
         if (!frame || frame->stack.empty() || !readBarrier)
         {
             return;
         }
         const int pick = randomRange(frame->stack.size());
-        Object** ref = pickRandomField(frame->stack[pick]);
+        Object** ref = pickRandomField(clearMark(frame->stack[pick]));
+        if (!ref) {
+            return;
+        }
         #ifdef MUTATOR_LOG_VERBOSE
             MUTATOR_LOG(id, "read stack[" << pick<<"] obj field");
         #endif
-        readBarrier(ref);
+        //读完后的内容更新stack
+        frame->stack[randomRange(frame->stack.size())] =  readBarrier(ref);
     }
 
     void writeObj() const {
@@ -204,39 +215,38 @@ struct Mutator
         frame->stack[src] = alloc();
     }
 
-    void writeObj_field() const {
+    void writeObjField() const {
         if (!frame || frame->stack.empty())
         {
             return;
         }
         const int src = randomRange(frame->stack.size());
-        if(!frame->stack[src]){
+        if (!frame->stack[src]) {
             return;
         }
-        Object** ref = pickRandomField(frame->stack[src]);
-        const int dst = randomRange(frame->stack.size());
+        Object** ref = pickRandomField(clearMark(frame->stack[src]));
+        Object* dst =mutators[randomRange(mutators.size())].randomAliveObj();
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "write field [" << src << "] dst=" << dst);
 #endif
-        writeBarrier(frame->stack[src],ref,frame->stack[dst]);
+        writeBarrier(frame->stack[src],ref,dst);
     }
 
     void addObj(Object* obj){
         if (!frame)
         {
-            this->create_frame();
+            this->createFrame();
         }
         if (frame->stack.size() == frame->stack.capacity())
         {
-            this->create_frame();
+            this->createFrame();
         }
         this->frame->stack.push_back(obj);
     }
 
-    void alloc_obj()
+    void allocObj()
     {
-        Object* obj = alloc();
-        if (obj) {
+        if (Object* obj = alloc()) {
             addObj(obj);
 #ifdef MUTATOR_LOG_VERBOSE
             MUTATOR_LOG(id, "alloc " << (obj->type ? obj->type->name : "?")
@@ -246,7 +256,7 @@ struct Mutator
             MUTATOR_LOG(id, "alloc FAILED: heap exhausted");
         }
     }
-    void delete_obj() const {
+    void deleteObj() const {
         if (!frame || frame->stack.empty())
         {
             return;
@@ -279,6 +289,20 @@ struct Mutator
 
     }
 
+    Object* randomAliveObj() const {
+        if (!frame || frame->stack.empty())
+        {
+            return nullptr;
+        }
+        const int pick = randomRange(frame->stack.size());
+        if(!frame->stack[pick]){
+            return nullptr;
+        }
+        Object** ref = pickRandomField(clearMark(frame->stack[pick]));
+        //writeObjField中写入的内容一定是经过了读屏障的
+        return readBarrier(ref);
+    }
+
     void run()
     {
         const std::vector<int> actions{ALLOC_OBJ,DELETE_OBJ,READ_OBJ_FIELD, WRITE_OBJ_FIELD, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME};
@@ -291,30 +315,30 @@ struct Mutator
             const int action = action_generator.next();
             if (!this->frame)
             {
-                this->create_frame();
+                this->createFrame();
             }
             switch (action)
             {
             case ALLOC_OBJ:
-                this->alloc_obj();
+                this->allocObj();
                 break;
             case DELETE_OBJ:
-                this->delete_obj();
+                this->deleteObj();
                 break;
             case READ_OBJ_FIELD:
-                this->read_obj_field();
+                this->readObjField();
                 break;
             case WRITE_OBJ:
                 this->writeObj();
                 break;
             case WRITE_OBJ_FIELD:
-                this->writeObj_field();
+                this->writeObjField();
                 break;
             case CREATE_FRAME:
-                this->create_frame();
+                this->createFrame();
                 break;
             case DELETE_FRAME:
-                this->delete_frame();
+                this->deleteFrame();
                 break;
             default:
                 break;
@@ -330,7 +354,6 @@ struct Mutator
 class MutatorManager
 {
 public:
-    std::vector<Mutator> mutators;
     explicit MutatorManager(const size_t numMutators, const std::function<Object *()> &alloc = nullptr, const std::function<Object* (Object **)> &readBarrier = nullptr,
                             const std::function<void(Object*,Object **, Object *)> &writeBarrier = nullptr)
     {
@@ -338,7 +361,7 @@ public:
         mutators.reserve(numMutators);
         for (size_t i = 0; i < numMutators; ++i)
         {
-            mutators.emplace_back(controller, i);
+            mutators.emplace_back(controller,i);
             mutators.back().alloc = alloc;
             mutators.back().readBarrier = readBarrier;
             mutators.back().writeBarrier = writeBarrier;
@@ -348,7 +371,7 @@ public:
     void start()
     {
         {
-            std::lock_guard<std::mutex> l(MutatorLogger::coutMtx());
+            std::lock_guard l(MutatorLogger::coutMtx());
             std::cout << "[MutatorManager] starting " << mutators.size() << " mutator(s)" << std::endl;
         }
         for (auto &m : mutators)

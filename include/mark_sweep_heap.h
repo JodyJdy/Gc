@@ -93,7 +93,7 @@ private:
 
     ConcurrentFreeList freeList;
     //记录需要重新标记的对象
-    RememberedSet grayObj;
+    ThreadLocalRememberedSet grayObj;
     void markPhase(MutatorManager& manager);
     void sweepPhase();
 

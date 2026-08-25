@@ -6,7 +6,6 @@
 #include "heap.h"
 #include "object.h"
 #include <cstring>
-#include <iostream>
 
 #include "remembered_set.h"
 
@@ -74,7 +73,7 @@ public:
     ConcurrentMarkCopyHeap& operator=(const ConcurrentMarkCopyHeap&) = delete;
 
     //记录需要重新标记的对象
-    RememberedSet grayObj;
+    ThreadLocalRememberedSet grayObj;
     Object* allocate(BaseType* type) override;
     void collect(MutatorManager& manager) override;
 

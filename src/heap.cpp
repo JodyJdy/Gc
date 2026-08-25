@@ -29,12 +29,15 @@ void fixObjectForwarding(Object* obj) {
     auto match = [](const Object*) {
         return true;
     };
-    auto fieldVisitor = [](Object* src, const size_t index, const Object* field, const bool objField) {
+    auto fieldVisitor = [](Object* src, const size_t index,  Object* field, const bool objField) {
+        //这里一定要使用cas去修改，并发修正引用时，不会和Mutator冲突
         if (field && field->forwarding) {
             if (objField) {
-                writeField(src,index,GcValue(field->forwarding));
+                const auto addr = fieldAddress(src,index);
+                casWritePointer(addr,field,field->forwarding);
             } else {
-                writeItem(src,index,GcValue(field->forwarding));
+                const auto addr = itemAddress(src,index);
+                casWritePointer(addr,field,field->forwarding);
             }
         }
     };
@@ -42,7 +45,7 @@ void fixObjectForwarding(Object* obj) {
 }
 
 void fixStackForwarding(const MutatorManager& manager){
-    for (auto& m : manager.mutators) {
+    for (auto& m : mutators) {
         for (Frame* f = m.frame; f != nullptr; f = f->prev) {
             for (Object*& obj : f->stack) {
                 //含有转发地址，进行替换
@@ -54,7 +57,7 @@ void fixStackForwarding(const MutatorManager& manager){
     }
 }
 void initRoots(std::stack<Object*>& workList,const MutatorManager& manager) {
-    for (auto& m : manager.mutators) {
+    for (const auto& m : mutators) {
         for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
             for (Object* obj : f->stack) {
                 if (obj) {
@@ -66,12 +69,12 @@ void initRoots(std::stack<Object*>& workList,const MutatorManager& manager) {
 }
 
 void initRootsColor(std::stack<Object*>& workList,const MutatorManager& manager, const ObjectColor color){
-    for (auto& m : manager.mutators) {
+    for (const auto& m : mutators) {
         for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
             for (Object* obj : f->stack) {
                 if (obj) {
                     obj->color = color;
-                    workList.push(obj);
+                    workList.push(clearMark(obj));
                 }
             }
         }

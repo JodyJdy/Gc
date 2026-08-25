@@ -2,9 +2,10 @@
 #ifndef GC_OBJECT_H
 #define GC_OBJECT_H
 
+#include <algorithm>
+
 #include "type.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <iostream>
@@ -72,6 +73,10 @@ struct GcValue {
         value.obj = obj;
         type = OBJECT;
     }
+    explicit GcValue(decltype(nullptr)) {
+        value.obj = nullptr;
+        type = OBJECT;
+    }
 };
 
 enum class ObjectColor : uint8_t {
@@ -92,7 +97,7 @@ public:
     explicit Object(BaseType* type) : type(type) {
     }
 
-    void print() const;
+    void print();
 };
 
 inline std::ostream& operator<<(std::ostream & lhs, const ObjectColor rhs) {
@@ -117,15 +122,33 @@ inline constexpr auto NULL_POINTER = nullptr;
 
 [[nodiscard]] char* objectData(Object* object);
 [[nodiscard]] const char* objectData(const Object* object);
+
+struct FieldLocation {
+    Field* field;
+    char* address;
+};
+FieldLocation locateField(Object* object, const size_t index);
 Object* initializeObject(void* memory, BaseType* type);
 Object** fieldAddress(Object* obj,size_t index);
 //写入一个指针对象，例如 obj->field = val, array[i] = val
 void writePointer(Object** ref,Object *val);
 void writeField(Object* obj, size_t index, GcValue gc);
+
+inline bool casWritePointer(Object** ref, Object* expect, Object* newVal) {
+    return __atomic_compare_exchange_n(
+        ref,
+        &expect,
+        newVal,
+        false,
+        __ATOMIC_ACQ_REL,
+        __ATOMIC_ACQUIRE
+    );
+}
 [[nodiscard]] GcValue readField(Object* obj, size_t index);
 void writeItem(Object* obj, size_t index, GcValue gc);
 Object** itemAddress(Object* array,size_t index);
 [[nodiscard]] GcValue readItem(Object* obj, size_t index);
+
 
 void walkObjectField(bool recursive,Object * obj, const std::function<bool(Object*)> &match, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &fieldVisitor);
 
@@ -171,11 +194,38 @@ inline void storeForwarding(Object* obj, Object* val) {
 
 
 inline Object**  getForwardingFieldRef(Object* obj, Object** ref) {
-    const char* obj_address = reinterpret_cast<char*>(obj);
-    const char* field_address = reinterpret_cast<char*>(ref);
-    const auto forwarding_address = reinterpret_cast<char*>(obj->forwarding);
-    return reinterpret_cast<Object **> (field_address - obj_address + forwarding_address);
+    const char* objAddr = reinterpret_cast<char*>(obj);
+    const char* fieldAddr = reinterpret_cast<char*>(ref);
+    const auto forwardAddr = reinterpret_cast<char*>(obj->forwarding);
+    return reinterpret_cast<Object **> (fieldAddr - objAddr + forwardAddr);
+}
+inline Object** getMovedFieldRef(Object* obj,Object* moved, Object** ref) {
+    const char* objAddr = reinterpret_cast<char*>(obj);
+    const char* fieldAddr = reinterpret_cast<char*>(ref);
+    const auto movAddr = reinterpret_cast<char*>(moved);
+    return reinterpret_cast<Object **> (fieldAddr - objAddr + movAddr);
 }
 
+/**
+ *等待对象的forwarding字段不是 forwarding参数
+ */
+void waitObjForwardNotIs(const Object *obj,const Object* forwarding);
+
+/**
+ *等待对象的forwarding字段是forwarding参数
+ */
+void waitObjForwardIs(const Object *obj,const Object* forwarding);
+
+/**
+ * 用于清除指针标记
+ */
+constexpr uintptr_t CLEAR_MARK = ~0B11;
+
+inline  Object* clearMark(Object* obj) {
+    if (!obj) {
+        return nullptr;
+    }
+    return reinterpret_cast<Object *>(reinterpret_cast<uintptr_t>(obj) & CLEAR_MARK);
+}
 
 #endif //GC_OBJECT_H

@@ -6,16 +6,15 @@
 #include <cstring>
 #include <vector>
 
+#include "mark_compact_heap.h"
 #include "mark_copy_heap.h"
 
-namespace {
 Type* makePersonType() {
     Type* t = makeType(
         "Person",
         {makeField("age", INT_32),
          makeSelfField("next")});
     return t;
-}
 }
 
 void testMarkSweep() {
@@ -54,7 +53,7 @@ void testMarkSweep() {
 
 void testConcurrentMarkSweep() {
     Type* personType = makePersonType();
-    constexpr size_t HEAP_SIZE = 1024 * 1024 * 16;
+    constexpr size_t HEAP_SIZE = 1024 * 1024 * 50;
     ConcurrentMarkSweepHeap heap(HEAP_SIZE);
 
     auto alloc = [&heap,&personType]() -> Object* {
@@ -67,7 +66,7 @@ void testConcurrentMarkSweep() {
         return obj;
     };
 
-    MutatorManager manager(10, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
+    MutatorManager manager(20, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
     manager.start();
 
     int gcCount = 0;
@@ -114,7 +113,6 @@ void worker() {
 
 void testConcurrentMarkCopy() {
     Type* personType = makePersonType();
-    std::cout << personType << std::endl;
     constexpr size_t HEAP_SIZE = 1024 * 1024;
     ConcurrentMarkCopyHeap heap(HEAP_SIZE);
 
@@ -128,7 +126,7 @@ void testConcurrentMarkCopy() {
         return obj;
     };
 
-    MutatorManager manager(5, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
+    MutatorManager manager(10, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
     manager.start();
 
     int gcCount = 0;
@@ -149,6 +147,42 @@ void testConcurrentMarkCopy() {
     std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
 }
 
+
+void testConcurrentCompact() {
+    Type* personType = makePersonType();
+    constexpr size_t HEAP_SIZE = 1024 * 1024 * 50;
+    ConcurrentMarkCompactHeap heap(HEAP_SIZE);
+
+    auto alloc = [&heap,&personType]() -> Object* {
+        Object* obj = heap.allocate(personType);
+        if (obj == nullptr) {
+            return nullptr;
+        }
+        return obj;
+    };
+
+    MutatorManager manager(10, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
+    manager.start();
+
+    int gcCount = 0;
+    for (int i = 0; i < 100; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        heap.collect(manager);
+        ++gcCount;
+        std::cout << "[Main] GC #" << gcCount << " completed. "
+                  << "Heap used=" << heap.usedBytes() << "/" << heap.totalBytes()
+                  << ", objects=" << heap.objectCount() << std::endl;
+    }
+
+    manager.stopAll();
+
+    std::cout << "\n=== Final Heap State ===" << std::endl;
+    std::cout << "Total GC cycles: " << gcCount << std::endl;
+    std::cout << "Objects alive: " << heap.objectCount() << std::endl;
+    std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
+}
+
 int main() {
-testConcurrentMarkCopy();
+    testConcurrentMarkSweep();
+
 }

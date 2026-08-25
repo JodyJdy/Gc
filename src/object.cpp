@@ -1,9 +1,11 @@
 #include "../include/object.h"
 
+#include <chrono>
 #include <cstring>
 #include <iostream>
 #include <new>
 #include <stdexcept>
+#include <thread>
 #include <unordered_set>
 
 namespace {
@@ -78,12 +80,6 @@ Object* initializeObject(void* memory, BaseType* type) {
     return object;
 }
 
-namespace {
-
-struct FieldLocation {
-    Field* field;
-    char* address;
-};
 
 FieldLocation locateField(Object* object, const size_t index) {
     const auto* objectType = object != nullptr
@@ -196,7 +192,7 @@ GcValue readValue(const char* address, uint8_t type, uint8_t storageType) {
 void printTypeData(const BaseType* type, const char* data, std::ostream& output,
                    std::unordered_set<const Object*>& visited);
 
-void printObject(const Object* object, std::ostream& output,
+void printObject(Object* object, std::ostream& output,
                  std::unordered_set<const Object*>& visited) {
     if (!visited.insert(object).second) {
         output << "<cycle:" << object << ">";
@@ -212,7 +208,7 @@ void printValue(const uint8_t type, const uint8_t storageType, const BaseType* o
     const GcValue value = readValue(data, type, storageType);
     if (storageType == POINTER) {
         if (type == OBJECT) {
-            printObject(static_cast<const Object*>(value.value.obj), output, visited);
+            printObject(static_cast<Object*>(value.value.obj), output, visited);
         } else {
             output << value.value.obj;
         }
@@ -288,13 +284,13 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
     }
 }
 
-} // namespace
 
 void writeField(Object* obj, const size_t index, const GcValue gc) {
     const auto [field, address] = locateField(obj, index);
     writeValue(address, field->type, field->storageType,
                field->objectType, gc);
 }
+
 
 Object** fieldAddress(Object* obj, const size_t index) {
     const auto [_, address] = locateField(obj, index);
@@ -328,7 +324,7 @@ GcValue readItem(Object* obj, const size_t index) {
                      arrayType->elementStorageType);
 }
 
-void Object::print() const {
+void Object::print() {
     std::unordered_set<const Object*> visited;
     printObject(this, std::cout, visited);
     std::cout << '\n';
@@ -369,4 +365,49 @@ void walkObjectField(const bool recursive,Object * obj, const std::function<bool
             }
         }
     }
+}
+
+static constexpr int kMinSleepUs = 20;
+static constexpr int kMaxSleepUs = 1000;
+static constexpr int kSpinLimit = 1000;
+void waitObjForwardNotIs(const Object *obj,const Object* forwarding) {
+    //先进行自旋
+    int spin = 0;
+    while (loadForwarding(obj) == forwarding) {
+        if (spin < kSpinLimit) {
+            ++spin;
+            //避免空转
+            std::this_thread::yield();
+            continue;
+        }
+
+        thread_local int backOff = kMinSleepUs;
+        std::this_thread::sleep_for(
+            std::chrono::microseconds(backOff)
+        );
+        // 指数增长，但不超过 1ms
+        backOff = std::min(backOff * 2, kMaxSleepUs);
+    }
+}
+void waitObjForwardIs(const Object *obj,const Object* forwarding) {
+    //先进行自旋
+    int spin = 0;
+    while (loadForwarding(obj) != forwarding) {
+        if (spin < kSpinLimit) {
+            ++spin;
+            //避免空转
+            std::this_thread::yield();
+            continue;
+        }
+
+        thread_local int backOff = kMinSleepUs;
+
+        std::this_thread::sleep_for(
+            std::chrono::microseconds(backOff)
+        );
+
+        // 指数增长，但不超过 1ms
+        backOff = std::min(backOff * 2, kMaxSleepUs);
+    }
+
 }

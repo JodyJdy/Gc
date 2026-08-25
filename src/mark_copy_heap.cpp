@@ -135,7 +135,7 @@ ConcurrentMarkCopyHeap::ConcurrentMarkCopyHeap(size_t heapSize) {
     std::memset(fromStart, 0, heapSize);
 }
 
-ConcurrentMarkCopyHeap::ConcurrentMarkCopyHeap(char *heapFrom, size_t heapSize) {
+ConcurrentMarkCopyHeap::ConcurrentMarkCopyHeap(char *heapFrom, const size_t heapSize) {
     free = false;
     heapStart = heapFrom;
     fromStart = heapStart;
@@ -195,34 +195,6 @@ Object *ConcurrentMarkCopyHeap::toHeapAllocate(const size_t size) {
 }
 
 
-/**
- *等待对象拷贝完成
- * @param
- */
-static void waitObjectCopyDone(const Object *obj) {
-    //先进行自旋
-    int spin = 0;
-    while (loadForwarding(obj) == COPY_STATUS) {
-        if (constexpr int kSpinLimit = 1000; spin < kSpinLimit) {
-            ++spin;
-            //避免空转
-            std::this_thread::yield();
-            continue;
-        }
-
-        static constexpr int kMinSleepUs = 20;
-        static constexpr int kMaxSleepUs = 1000;
-
-        thread_local int backOff = kMinSleepUs;
-
-        std::this_thread::sleep_for(
-            std::chrono::microseconds(backOff)
-        );
-
-        // 指数增长，但不超过 1ms
-        backOff = std::min(backOff * 2, kMaxSleepUs);
-    }
-}
 
 void ConcurrentMarkCopyHeap::collect(MutatorManager &manager) {
     std::cout << "[GC Concurrent MarkCopy] Collecting... used=" << usedBytes()
@@ -280,10 +252,9 @@ std::function<Object*(Object **)> ConcurrentMarkCopyHeap::getReadBarrier() {
         if (!obj) {
             return static_cast<Object *>(nullptr);
         }
-        const Object *forwarding = obj->forwarding;
         //读屏障需要等待对象拷贝完成
         if (this->gcPhase == MarkCopyPhase::GC_COPY) {
-            if (forwarding == obj && casForwarding(obj, obj, COPY_STATUS)) {
+            if (const Object *forwarding = obj->forwarding; forwarding == obj && casForwarding(obj, obj, COPY_STATUS)) {
                 const size_t size = objectSize(obj->type);
                 Object* target = toHeapAllocate(size);
                 memcpy(target, obj, size);
@@ -293,7 +264,7 @@ std::function<Object*(Object **)> ConcurrentMarkCopyHeap::getReadBarrier() {
                 storeForwarding(obj,target);
             } else if (forwarding == COPY_STATUS) {
                 //等待对象拷贝完成
-                waitObjectCopyDone(obj);
+                waitObjForwardNotIs(obj,COPY_STATUS);
             }
         }
         return obj->forwarding;
@@ -305,7 +276,7 @@ std::function<void(Object *, Object **, Object *)> ConcurrentMarkCopyHeap::getWr
         // 并发标记期间创建的新对象 一定是 黑色的，不用担心 漏标
         //为了保证标记一开始确定可达的对象还是可达，要记录引用的旧对象
         // 逻辑是 SATB (snapshot at the beginning)
-        if (gcPhase.load(std::memory_order_acquire) == MarkCopyPhase::GC_CONCURRENT_MARK && *ref) {
+        if (gcPhase.load(std::memory_order_acquire) == MarkCopyPhase::GC_CONCURRENT_MARK && *ref){
             this->grayObj.add(*ref);
         }
         //执行了拷贝,获取拷贝到的的field地址
@@ -387,13 +358,11 @@ void ConcurrentMarkCopyHeap::markPhase(MutatorManager &manager) {
 
 void ConcurrentMarkCopyHeap::copyPhase(MutatorManager &manager) {
     //记录处理过的最大的对象地址
-    auto max_obj = fromStart + fromReadable;
+    auto maxObj = fromStart + fromReadable;
 
     auto copy_single = [this](Object *obj) {
         //将存活的对象复制到另一个区域
         if (obj->color == ObjectColor::BLACK) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
-
             const size_t size = objectSize(obj->type);
             obj->color = ObjectColor::WHITE;
             //正在拷贝中，或者已经被拷贝过，跳过
@@ -408,34 +377,34 @@ void ConcurrentMarkCopyHeap::copyPhase(MutatorManager &manager) {
             storeForwarding(obj,target);
         }
     };
-    walkHeap(fromStart, max_obj, copy_single);
+    walkHeap(fromStart, maxObj, copy_single);
 
     //进行增量处理，处理完后，进入stop，再次处理增量
-    char *cur_end = fromStart + fromReadable;
-    while (max_obj < cur_end) {
-        walkHeap(max_obj, cur_end, copy_single);
-        max_obj = cur_end;
-        cur_end = fromStart + fromReadable;
+    char *curEnd = fromStart + fromReadable;
+    while (maxObj < curEnd) {
+        walkHeap(maxObj, curEnd, copy_single);
+        maxObj = curEnd;
+        curEnd = fromStart + fromReadable;
     }
 
     //增量处理完成后，stop the world， 从发起->stw期间还可能新创建对象，需要最后进行一次增量处理
     //由于mutator自已检查并进入 stop状态，stw时一定不存在copying对象的mutator!!!
     manager.stopTheWorld();
-    cur_end = fromStart + fromAlloc;
-    if (max_obj < cur_end) {
-        walkHeap(max_obj, cur_end, copy_single);
+    curEnd = fromStart + fromAlloc;
+    if (maxObj < curEnd) {
+        walkHeap(maxObj, curEnd, copy_single);
     }
 
-    std::cout << "[GC ConcurrentMarkSweep] Remark Mark " << std::endl;
+    std::cout << "[GC ConcurrentMarkSweep] Fix References " << std::endl;
     //需要修正 roots, 反转 heap!!!!!!!!，这样才可以后续并行的修正引用
     fixStackForwarding(manager);
     switchHeap();
     NEW_OBJ_COLOR = ObjectColor::WHITE;
     gcPhase = MarkCopyPhase::GC_CONCURRENT_FIX;
-    cur_end =  fromStart +  fromAlloc;
+    curEnd =  fromStart +  fromAlloc;
     manager.resumeAll();
     //并发修正引用，这里不需要处理增量 对象中的field，因为读/写屏障保障了不会引用到old区域的对象
-    walkHeap(fromStart,cur_end ,[](Object *obj) {
+    walkHeap(fromStart,curEnd ,[](Object *obj) {
         fixObjectForwarding(obj);
     });
     //由于已经进行了翻转，这里to区域为0

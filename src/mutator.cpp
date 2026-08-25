@@ -1,7 +1,9 @@
 #include "../include/mutator.h"
 
+//全局mutator
+std::vector<Mutator> mutators;
 
-int randomRange(int n)
+int randomRange(const int n)
 {
     if (n <= 0)
     {
