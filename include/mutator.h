@@ -111,7 +111,7 @@ struct STWController
     size_t total_mutators = 0;
 };
 
-#define SLEEP_MS 100
+#define SLEEP_MS 1
 
 #define MUTATOR_LOG_VERBOSE
 
@@ -190,8 +190,17 @@ struct Mutator
         {
             return;
         }
+        if (frame->stack.size() == 0) {
+            return;
+        }
         const int pick = randomRange(frame->stack.size());
-        Object** ref = pickRandomField(clearMark(frame->stack[pick]));
+        Object* obj =clearMark(frame->stack[pick]);
+
+        if (!obj) {
+            return;
+        }
+
+        Object** ref = pickRandomField(obj);
         if (!ref) {
             return;
         }
@@ -199,6 +208,9 @@ struct Mutator
             MUTATOR_LOG(id, "read stack[" << pick<<"] obj field");
         #endif
         //读完后的内容更新stack
+        if (frame->stack.size() ==0) {
+            return;
+        }
         frame->stack[randomRange(frame->stack.size())] =  readBarrier(ref);
     }
 
@@ -208,11 +220,15 @@ struct Mutator
             return;
         }
         const int src = randomRange(frame->stack.size());
+        Object* &obj = frame->stack[src];
+        if (!obj) {
+            return;
+        }
         #ifdef MUTATOR_LOG_VERBOSE
                 MUTATOR_LOG(id, "write obj [" << src<<"]");
         #endif
         //更新栈里面的内容不添加写屏障
-        frame->stack[src] = alloc();
+        obj = alloc();
     }
 
     void writeObjField() const {
@@ -221,15 +237,16 @@ struct Mutator
             return;
         }
         const int src = randomRange(frame->stack.size());
-        if (!frame->stack[src]) {
+        Object* obj = clearMark(frame->stack[src]);
+        if (!obj) {
             return;
         }
-        Object** ref = pickRandomField(clearMark(frame->stack[src]));
+        Object** ref = pickRandomField(obj);
         Object* dst =mutators[randomRange(mutators.size())].randomAliveObj();
 #ifdef MUTATOR_LOG_VERBOSE
         MUTATOR_LOG(id, "write field [" << src << "] dst=" << dst);
 #endif
-        writeBarrier(frame->stack[src],ref,dst);
+        writeBarrier(obj,ref,dst);
     }
 
     void addObj(Object* obj){
@@ -294,11 +311,16 @@ struct Mutator
         {
             return nullptr;
         }
-        const int pick = randomRange(frame->stack.size());
-        if(!frame->stack[pick]){
+        if (frame->stack.size() == 0) {
+            throw std::runtime_error("randomAliveObj: stack empty");
             return nullptr;
         }
-        Object** ref = pickRandomField(clearMark(frame->stack[pick]));
+        const int pick = randomRange(frame->stack.size());
+        Object* obj = clearMark(frame->stack[pick]);
+        if(!obj){
+            return nullptr;
+        }
+        Object** ref = pickRandomField(obj);
         //writeObjField中写入的内容一定是经过了读屏障的
         return readBarrier(ref);
     }
@@ -358,6 +380,7 @@ public:
                             const std::function<void(Object*,Object **, Object *)> &writeBarrier = nullptr)
     {
         controller.total_mutators = numMutators;
+        mutators.clear();
         mutators.reserve(numMutators);
         for (size_t i = 0; i < numMutators; ++i)
         {

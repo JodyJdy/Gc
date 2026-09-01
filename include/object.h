@@ -2,7 +2,7 @@
 #ifndef GC_OBJECT_H
 #define GC_OBJECT_H
 
-#include <algorithm>
+#include <atomic>
 
 #include "type.h"
 
@@ -88,7 +88,8 @@ enum class ObjectColor : uint8_t {
 class alignas(OBJECT_ALIGNMENT) Object {
 public:
     BaseType* type = nullptr;
-    Object* forwarding = nullptr;
+    std::atomic<Object*> forwarding = std::atomic<Object*>(nullptr);
+    std::atomic<uint32_t> refCount = 0;
     uint8_t age = 0;
     ObjectColor color = ObjectColor::WHITE;
 
@@ -127,7 +128,7 @@ struct FieldLocation {
     Field* field;
     char* address;
 };
-FieldLocation locateField(Object* object, const size_t index);
+FieldLocation locateField(Object* object, size_t index);
 Object* initializeObject(void* memory, BaseType* type);
 Object** fieldAddress(Object* obj,size_t index);
 //写入一个指针对象，例如 obj->field = val, array[i] = val
@@ -173,30 +174,12 @@ inline bool isGray(const Object* obj) {
 }
 
 
-inline bool casForwarding(Object* obj, Object* expected, Object* new_val) {
-    return __atomic_compare_exchange_n(
-        &obj->forwarding,
-        &expected,
-        new_val,
-        false,
-        __ATOMIC_ACQ_REL,      // 成功 memory order
-        __ATOMIC_ACQUIRE       // 失败 memory order
-    );
-}
-
-inline Object* loadForwarding(const Object* obj) {
-    return __atomic_load_n(&obj->forwarding, __ATOMIC_ACQUIRE);
-}
-
-inline void storeForwarding(Object* obj, Object* val) {
-    __atomic_store_n(&obj->forwarding, val, __ATOMIC_RELEASE);
-}
 
 
 inline Object**  getForwardingFieldRef(Object* obj, Object** ref) {
     const char* objAddr = reinterpret_cast<char*>(obj);
     const char* fieldAddr = reinterpret_cast<char*>(ref);
-    const auto forwardAddr = reinterpret_cast<char*>(obj->forwarding);
+    const auto forwardAddr = reinterpret_cast<char*>(obj->forwarding.load(std::memory_order_acquire));
     return reinterpret_cast<Object **> (fieldAddr - objAddr + forwardAddr);
 }
 inline Object** getMovedFieldRef(Object* obj,Object* moved, Object** ref) {

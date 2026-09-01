@@ -157,7 +157,7 @@ public:
     std::function<void(Object *, Object **, Object *)> getWriteBarrier() override;
 private:
 
-    std::atomic<MarkCompactPhase> gcPhase;
+    std::atomic<MarkCompactPhase> gcPhase{};
     ObjectColor NEW_OBJ_COLOR = ObjectColor::WHITE;
     ForwardingTable table;
     //指针移动后的标记

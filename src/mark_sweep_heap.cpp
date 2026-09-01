@@ -43,7 +43,7 @@ bool MarkSweepHeap::isInHeap(const void* ptr) const {
 void MarkSweepHeap::markPhase(const MutatorManager& manager) const {
     std::stack<Object*> workList;
     //初始化根节点
-    initRoots(workList,manager);
+    initRoots(workList);
 
     auto process = [this](Object* o) {
         if (o == nullptr || !this->isInHeap(o)) {
@@ -192,7 +192,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
     std::cout << "[GC ConcurrentMarkSweep] Init Mark Stop The World " << std::endl;
     manager.stopTheWorld();
     //初始化根节点，置灰
-    initRootsColor(workList,manager,ObjectColor::GRAY);
+    initRootsColor(workList,ObjectColor::GRAY);
 
     //开始并发标记后， 写屏障会记录变更的对象，同时新建的对象需要设置为黑色,stw结束之前进行设置
     NEW_OBJ_COLOR = ObjectColor::BLACK;
@@ -240,7 +240,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
     });
     //栈会发生变化，需要重新扫描，栈中内容发生变化时，并不应用写屏障, write_obj_field时才会
     //应用，所以这里进行修正
-    initRootsColor(workList,manager,ObjectColor::GRAY);
+    initRootsColor(workList,ObjectColor::GRAY);
 
     processWorkList(workList,preProcess,fieldProcess,postProcess);
     //标记完后，进入并发sweep阶段

@@ -373,7 +373,7 @@ static constexpr int kSpinLimit = 1000;
 void waitObjForwardNotIs(const Object *obj,const Object* forwarding) {
     //先进行自旋
     int spin = 0;
-    while (loadForwarding(obj) == forwarding) {
+    while (obj->forwarding.load(std::memory_order_acquire) == forwarding) {
         if (spin < kSpinLimit) {
             ++spin;
             //避免空转
@@ -392,7 +392,7 @@ void waitObjForwardNotIs(const Object *obj,const Object* forwarding) {
 void waitObjForwardIs(const Object *obj,const Object* forwarding) {
     //先进行自旋
     int spin = 0;
-    while (loadForwarding(obj) != forwarding) {
+    while (obj->forwarding.load(std::memory_order_acquire) != forwarding) {
         if (spin < kSpinLimit) {
             ++spin;
             //避免空转

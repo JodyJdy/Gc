@@ -41,7 +41,7 @@ bool MarkCompactHeap::isInHeap(const void *ptr) const {
 void MarkCompactHeap::markPhase(const MutatorManager &manager) const {
     std::stack<Object *> workList;
     //初始化根节点
-    initRoots(workList, manager);
+    initRoots(workList);
     auto process = [this](Object *o) {
         if (o == nullptr || !this->isInHeap(o)) {
             return false;
@@ -129,7 +129,7 @@ size_t MarkCompactHeap::objectCount() {
 }
 
 
-ConcurrentMarkCompactHeap::ConcurrentMarkCompactHeap(size_t heapSize) {
+ConcurrentMarkCompactHeap::ConcurrentMarkCompactHeap(const size_t heapSize) {
     heapStart = new char[heapSize];
     heapEnd = heapStart + heapSize;
     totalSize = heapSize;
@@ -239,7 +239,7 @@ void ConcurrentMarkCompactHeap::calForwardingAddress() {
 
 
 void ConcurrentMarkCompactHeap::moveStackReference() {
-    const uintptr_t start = reinterpret_cast<uintptr_t>(heapStart);
+    const auto start = reinterpret_cast<uintptr_t>(heapStart);
     for (const auto &m: mutators) {
         for (Frame *f = m.frame; f != nullptr; f = f->prev) {
             for (Object *&obj: f->stack) {
@@ -256,7 +256,7 @@ void ConcurrentMarkCompactHeap::moveStackReference() {
 
 void ConcurrentMarkCompactHeap::moveHeapReference(char* curEnd) {
 
-    const uintptr_t start = reinterpret_cast<uintptr_t>(heapStart);
+    const auto start = reinterpret_cast<uintptr_t>(heapStart);
     auto match = [](const Object*) {
         return true;
     };
@@ -324,7 +324,7 @@ void ConcurrentMarkCompactHeap::movingPhase(MutatorManager &manager) {
 }
 
 std::function<Object *(Object **)> ConcurrentMarkCompactHeap::getReadBarrier() {
-    const uintptr_t start = reinterpret_cast<uintptr_t>(heapStart);
+    const auto start = reinterpret_cast<uintptr_t>(heapStart);
 
     return [this,start](Object **ref){
         if (gcPhase == MarkCompactPhase::GC_CONCURRENT_FIX) {
@@ -332,7 +332,7 @@ std::function<Object *(Object **)> ConcurrentMarkCompactHeap::getReadBarrier() {
                 return obj;
             } else {
                 //对象已经移动,计算移动的地址
-                const uintptr_t add = reinterpret_cast<uintptr_t>(clearMark(obj));
+                const auto add = reinterpret_cast<uintptr_t>(clearMark(obj));
                 obj = setMoved(reinterpret_cast<Object *>(add - table.findOffset(add - start)));
                 *ref = obj;
                 return obj;
@@ -343,14 +343,14 @@ std::function<Object *(Object **)> ConcurrentMarkCompactHeap::getReadBarrier() {
 }
 
 std::function<void(Object *, Object **, Object *)> ConcurrentMarkCompactHeap::getWriteBarrier() {
-    const uintptr_t start = reinterpret_cast<uintptr_t>(heapStart);
+    const auto start = reinterpret_cast<uintptr_t>(heapStart);
     return [this,start](Object *src, Object **ref, Object *newVal) {
         if (gcPhase.load(std::memory_order_acquire) == MarkCompactPhase::GC_CONCURRENT_MARK && *ref) {
             this->grayObj.add(*ref);
         }
         if (gcPhase == MarkCompactPhase::GC_CONCURRENT_FIX && !isMoved(src)) {
             Object *srcNoMark = clearMark(src);
-            const uintptr_t add = reinterpret_cast<uintptr_t>(srcNoMark);
+            const auto add = reinterpret_cast<uintptr_t>(srcNoMark);
             Object *movNoMark = nullptr;
             movNoMark = reinterpret_cast<Object *>(add - table.findOffset(add - start));
             ref = getMovedFieldRef(srcNoMark, movNoMark, ref);
@@ -371,7 +371,7 @@ void ConcurrentMarkCompactHeap::markPhase(MutatorManager &manager) {
     std::cout << "[GC ConcurrentCompactHeap] Init Mark Stop The World " << std::endl;
     manager.stopTheWorld();
     //初始化根节点，置灰
-    initRootsColor(workList, manager, ObjectColor::GRAY);
+    initRootsColor(workList, ObjectColor::GRAY);
 
     //开始并发标记后， 写屏障会记录变更的对象，同时新建的对象需要设置为黑色,stw结束之前进行设置
     NEW_OBJ_COLOR = ObjectColor::BLACK;
@@ -423,7 +423,7 @@ void ConcurrentMarkCompactHeap::markPhase(MutatorManager &manager) {
         workList.push(obj);
     });
 
-    initRootsColor(workList, manager, ObjectColor::GRAY);
+    initRootsColor(workList, ObjectColor::GRAY);
 
     processWorkList(workList, preProcess, fieldProcess, postProcess);
 

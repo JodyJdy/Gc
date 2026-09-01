@@ -56,7 +56,7 @@ void fixStackForwarding(const MutatorManager& manager){
         }
     }
 }
-void initRoots(std::stack<Object*>& workList,const MutatorManager& manager) {
+void initRoots(std::stack<Object *> &workList) {
     for (const auto& m : mutators) {
         for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
             for (Object* obj : f->stack) {
@@ -68,7 +68,7 @@ void initRoots(std::stack<Object*>& workList,const MutatorManager& manager) {
     }
 }
 
-void initRootsColor(std::stack<Object*>& workList,const MutatorManager& manager, const ObjectColor color){
+void initRootsColor(std::stack<Object *> &workList, const ObjectColor color){
     for (const auto& m : mutators) {
         for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
             for (Object* obj : f->stack) {

@@ -49,7 +49,7 @@ bool MarkCopyHeap::isInHeap(const void *ptr) const {
 void MarkCopyHeap::markPhase(const MutatorManager &manager) const {
     std::stack<Object *> workList;
     //初始化根节点
-    initRoots(workList, manager);
+    initRoots(workList);
     auto process = [this](Object *o) {
         if (o == nullptr || !this->isInHeap(o)) {
             return false;
@@ -74,8 +74,8 @@ void MarkCopyHeap::copyPhase() const {
             const size_t size = objectSize(obj->type);
             obj->color = ObjectColor::WHITE;
             obj->forwarding = reinterpret_cast<Object *>(toStart + availablePos);
-            memcpy(obj->forwarding, obj, size);
-            obj->forwarding->forwarding = nullptr;
+            memcpy(obj->forwarding.load(std::memory_order_acquire), obj, size);
+            obj->forwarding.load(std::memory_order_acquire)->forwarding = nullptr;
             availablePos += size;
         }
     });
@@ -254,20 +254,20 @@ std::function<Object*(Object **)> ConcurrentMarkCopyHeap::getReadBarrier() {
         }
         //读屏障需要等待对象拷贝完成
         if (this->gcPhase == MarkCopyPhase::GC_COPY) {
-            if (const Object *forwarding = obj->forwarding; forwarding == obj && casForwarding(obj, obj, COPY_STATUS)) {
+            if (const Object *forwarding = obj->forwarding; forwarding == obj && obj->forwarding.compare_exchange_strong(obj,COPY_STATUS)) {
                 const size_t size = objectSize(obj->type);
                 Object* target = toHeapAllocate(size);
                 memcpy(target, obj, size);
                 target->forwarding = target;
                 target->color = ObjectColor::WHITE;
                 //拷贝完成,原子更新 forwarding
-                storeForwarding(obj,target);
+                obj->forwarding.store(target,std::memory_order_release);
             } else if (forwarding == COPY_STATUS) {
                 //等待对象拷贝完成
                 waitObjForwardNotIs(obj,COPY_STATUS);
             }
         }
-        return obj->forwarding;
+        return obj->forwarding.load(std::memory_order_acquire);
     };
 }
 
@@ -298,7 +298,7 @@ void ConcurrentMarkCopyHeap::markPhase(MutatorManager &manager) {
     std::cout << "[GC ConcurrentMarkCopyHeap] Init Mark Stop The World " << std::endl;
     manager.stopTheWorld();
     //初始化根节点，置灰
-    initRootsColor(workList, manager, ObjectColor::GRAY);
+    initRootsColor(workList, ObjectColor::GRAY);
 
     //开始并发标记后， 写屏障会记录变更的对象，同时新建的对象需要设置为黑色,stw结束之前进行设置
     NEW_OBJ_COLOR = ObjectColor::BLACK;
@@ -346,7 +346,7 @@ void ConcurrentMarkCopyHeap::markPhase(MutatorManager &manager) {
     });
     //栈会发生变化，需要重新扫描，栈中内容发生变化时，并不应用写屏障, write_obj_field时才会
     //应用，所以这里进行修正
-    initRootsColor(workList, manager, ObjectColor::GRAY);
+    initRootsColor(workList, ObjectColor::GRAY);
 
     processWorkList(workList, preProcess, fieldProcess, postProcess);
     //标记完后，进入并发copy阶段
@@ -367,14 +367,14 @@ void ConcurrentMarkCopyHeap::copyPhase(MutatorManager &manager) {
             obj->color = ObjectColor::WHITE;
             //正在拷贝中，或者已经被拷贝过，跳过
             // cas 设置对象状态为拷贝中
-            if (!casForwarding(obj,obj,COPY_STATUS)) {
+            if (!obj->forwarding.compare_exchange_strong(obj,COPY_STATUS)) {
                 return;
             }
             Object* target = toHeapAllocate(size);
             memcpy(target, obj, size);
             target->forwarding = target;
             //拷贝完成,原子更新 forwarding
-            storeForwarding(obj,target);
+            obj->forwarding.store(target,std::memory_order_release);
         }
     };
     walkHeap(fromStart, maxObj, copy_single);

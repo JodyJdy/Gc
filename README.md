@@ -6,3 +6,4 @@
 * MarkCompact
 * ConcurrentMarkCompact
 * Generational
+* RefCount

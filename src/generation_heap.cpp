@@ -86,10 +86,10 @@ void GenerationalHeap::copyYoung(bool setBlack){
                 obj->forwarding = oldGen->allocate(obj->type);
                 memcpy(obj->forwarding,obj,size);
                 if(setBlack){
-                    obj->forwarding->color = ObjectColor::BLACK;
+                    obj->forwarding.load(std::memory_order_acquire)->color = ObjectColor::BLACK;
                 }
             }
-            obj->forwarding->forwarding = nullptr;
+            obj->forwarding.load(std::memory_order_acquire)->forwarding = nullptr;
         } 
     });
 
@@ -113,7 +113,7 @@ void GenerationalHeap::youngCollect(MutatorManager& manager) {
 void GenerationalHeap::markPhase(const MutatorManager& manager){
     std::stack<Object*> workList;
     //初始化根节点
-    initRoots(workList,manager);
+    initRoots(workList);
     auto process = [this](Object* o) {
         if (o == nullptr || !this->inHeap(o)) {
             return false;
@@ -164,7 +164,6 @@ void GenerationalHeap::fullCollect(MutatorManager& manager) {
 }
 
 void GenerationalHeap::collect(MutatorManager& manager) {
-    // 每 N 次 Minor GC 后触发一次 Full GC
     if (youngCollectCount >= FULL_GC_INTERVAL) {
         fullCollect(manager);
     } else {

@@ -82,9 +82,9 @@ void fixStackForwarding(const MutatorManager& manager);
 /**
  *初始化根节点，不设置颜色
  */
-void initRoots(std::stack<Object*>& workList,const MutatorManager& manager);
+void initRoots(std::stack<Object *> &workList);
 /**
  *初始化根节点并设置颜色
  */
-void initRootsColor(std::stack<Object*>& workList,const MutatorManager& manager,ObjectColor color);
+void initRootsColor(std::stack<Object *> &workList, ObjectColor color);
 #endif
