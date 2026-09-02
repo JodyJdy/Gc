@@ -3,7 +3,6 @@
 #define GC_REF_COUNT_HEAP_H
 #include "free_list.h"
 #include <atomic>
-#include <set>
 #include <unordered_set>
 
 #include "heap.h"

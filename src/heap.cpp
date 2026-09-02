@@ -1,7 +1,9 @@
-#include "../include/heap.h"
-#include "../include/object.h"
+
 #include <functional>
 #include <stack>
+#include "heap.h"
+#include "object.h"
+#include "mutator.h"
 
 
 std::function<void(Object* obj,size_t,Object* field,bool objField)> workAddFieldFunc(std::stack<Object*> &stack) {

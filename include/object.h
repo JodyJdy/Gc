@@ -6,9 +6,7 @@
 
 #include "type.h"
 
-#include <cstdint>
 #include <functional>
-#include <iostream>
 #include <ostream>
 
 #include "object.h"

@@ -1,4 +1,3 @@
-#include "../include/object.h"
 
 #include <chrono>
 #include <cstring>
@@ -7,6 +6,8 @@
 #include <stdexcept>
 #include <thread>
 #include <unordered_set>
+
+#include "object.h"
 
 namespace {
 

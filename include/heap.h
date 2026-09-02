@@ -6,7 +6,9 @@
 
 #include "type.h"
 #include "object.h"
-#include "mutator.h"
+
+
+class MutatorManager;
 
 class Heap {
 public:
@@ -43,8 +45,8 @@ protected:
 };
 
 std::function<void(Object* obj,size_t,Object* field,bool objField)> workAddFieldFunc(std::stack<Object*> &stack);
-const std::function<void(Object*)> defaultPostProcess = [](Object*){};
-const std::function<bool(Object*)> defaultPreProcess = [](Object*){return true;};
+const std::function defaultPostProcess = [](Object*){};
+const std::function defaultPreProcess = [](Object*){return true;};
 
 /**
  * 处理工作列表

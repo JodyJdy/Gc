@@ -1,5 +1,5 @@
-#include "../include/free_list.h"
-#include "../include/object.h"
+#include "free_list.h"
+#include "object.h"
 
 FreeList::FreeList() : freeList(nullptr) {
 }

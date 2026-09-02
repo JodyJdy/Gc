@@ -1,4 +1,6 @@
-#include "../include/mark_compact_heap.h"
+#include <iostream>
+#include "mark_compact_heap.h"
+#include "mutator.h"
 
 MarkCompactHeap::MarkCompactHeap(const size_t heapSize) {
     heapStart = new char[heapSize];

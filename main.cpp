@@ -2,6 +2,7 @@
 #include <thread>
 #include <chrono>
 #include <vector>
+#include "mutator.h"
 
 #include "mark_compact_heap.h"
 #include "mark_copy_heap.h"
@@ -20,19 +21,16 @@ void testHeap(Heap& heap, const uint8_t mutNum, const uint8_t gcRound, const uin
     Type* personType = makePersonType();
     auto alloc = [&heap,&personType]() -> Object* {
         Object* obj = heap.allocate(personType);
-        if (obj == nullptr) {
-            return nullptr;
-        }
         return obj;
     };
 
-    MutatorManager manager(mutNum, alloc, heap.getReadBarrier(), heap.getWriteBarrier());
+    MutatorManager manager(mutNum,&heap,alloc);
     manager.start();
 
     int gcCount = 0;
     for (int i = 0; i < gcRound; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(gcWait));
-        heap.collect(manager);
+        manager.collect();
         ++gcCount;
         std::cout << "[Main] GC #" << gcCount << " completed. "
                   << "Heap used=" << heap.usedBytes() << "/" << heap.totalBytes()
@@ -43,6 +41,8 @@ void testHeap(Heap& heap, const uint8_t mutNum, const uint8_t gcRound, const uin
     std::cout << "Total GC cycles: " << gcCount << std::endl;
     std::cout << "Objects alive: " << heap.objectCount() << std::endl;
     std::cout << "Bytes used: " << heap.usedBytes() << " / " << heap.totalBytes() << std::endl;
+
+    delete personType;
 }
 
 void testMarkSweep() {

@@ -1,8 +1,9 @@
-#include "../include/ref_count_heap.h"
 
 #include <cstring>
-#include <set>
 #include <unordered_set>
+#include <iostream>
+#include "ref_count_heap.h"
+#include "mutator.h"
 
 ConcurrentRefCountHeap::ConcurrentRefCountHeap(size_t heapSize) {
     totalSize = heapSize;
@@ -12,7 +13,7 @@ ConcurrentRefCountHeap::ConcurrentRefCountHeap(size_t heapSize) {
     freeList.initialize(heapStart, totalSize);
 }
 
-ConcurrentRefCountHeap::ConcurrentRefCountHeap(char *heapFrom, size_t heapSize) {
+ConcurrentRefCountHeap::ConcurrentRefCountHeap(char *heapFrom, const size_t heapSize) {
     free = false;
     totalSize = heapSize;
     heapStart = heapFrom;

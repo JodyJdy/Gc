@@ -1,4 +1,6 @@
-#include "../include/generation_heap.h"
+#include <iostream>
+#include "generation_heap.h"
+#include "mutator.h"
 
 GenerationalHeap::GenerationalHeap(const size_t youngSize, const size_t oldSize) {
     //创建连续的堆，划分出新生代/老年代

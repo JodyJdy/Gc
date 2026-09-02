@@ -1,5 +1,7 @@
-#include "../include/mark_copy_heap.h"
+#include <iostream>
 #include <unordered_set>
+#include "mark_copy_heap.h"
+#include "mutator.h"
 
 MarkCopyHeap::MarkCopyHeap(const size_t heapSize) {
     heapStart = new char[heapSize];

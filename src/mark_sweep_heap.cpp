@@ -1,7 +1,9 @@
-#include "../include/mark_sweep_heap.h"
 #include <cstring>
 #include <iostream>
 #include <vector>
+
+#include "mark_sweep_heap.h"
+#include "mutator.h"
 
 MarkSweepHeap::MarkSweepHeap(const size_t heapSize) {
     totalSize = heapSize;

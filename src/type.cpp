@@ -1,5 +1,5 @@
 
-#include "../include/type.h"
+#include "type.h"
 
 size_t Field::space() const {
     if (storageType == POINTER) {
