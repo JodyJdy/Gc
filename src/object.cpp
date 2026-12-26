@@ -346,27 +346,32 @@ void walkObjectField(const bool recursive,Object * obj, const std::function<bool
     }
     if (const auto* t = dynamic_cast<Type*>(type)) {
         for (size_t i = 0; i < t->fields.size(); ++i) {
-            if (const Field* f = t->fields[i]; f == nullptr || f->storageType != POINTER) {
+            const Field* f = nullptr;
+            if ( f = t->fields[i]; f == nullptr) {
                 continue;
             }
             if (const GcValue v = readField(obj, i); v.type == OBJECT) {
-                fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),true);
+                //fieldVisitor只需要处理指针类型
+                if (f->storageType == POINTER) {
+                    fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),true);
+                }
                 if (recursive) {
                     walkObjectField(true,static_cast<Object*>(v.value.obj),match,fieldVisitor);
                 }
             }
         }
     } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
-        if (a->elementStorageType == POINTER) {
+            const bool elementIsPointer = a->elementStorageType == POINTER;
             for (uint32_t i = 0; i < a->length; ++i) {
                 if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
-                    fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),false);
+                    if (elementIsPointer) {
+                        fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),false);
+                    }
                     if (recursive) {
                         walkObjectField(true,static_cast<Object*>(v.value.obj),match,fieldVisitor);
                     }
                 }
             }
-        }
     }
 }
 

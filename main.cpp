@@ -102,9 +102,5 @@ void  testConcurrentRefCount() {
  }
 
 int main() {
-    Type* personType = makeValueType();
-    constexpr size_t HEAP_SIZE = 1024 * 1024;
-    MarkSweepHeap heap(HEAP_SIZE);
-    const auto obj1 = heap.allocate(personType);
-    obj1->print();
+    testConcurrentCompact();
 }
