@@ -126,12 +126,17 @@ struct FieldLocation {
     Field* field;
     char* address;
 };
+
+FieldLocation locateField(char* objData, const Type* type, size_t index);
 FieldLocation locateField(Object* object, size_t index);
 Object* initializeObject(void* memory, BaseType* type);
+
+Object** fieldAddress(char* objData,  Type* type,size_t index);
 Object** fieldAddress(Object* obj,size_t index);
 //写入一个指针对象，例如 obj->field = val, array[i] = val
 void writePointer(Object** ref,Object *val);
 void writeField(Object* obj, size_t index, GcValue gc);
+void writeField(char* objData,  Type* type, size_t index, GcValue gc);
 
 inline bool casWritePointer(Object** ref, Object* expect, Object* newVal) {
     return __atomic_compare_exchange_n(
@@ -143,13 +148,20 @@ inline bool casWritePointer(Object** ref, Object* expect, Object* newVal) {
         __ATOMIC_ACQUIRE
     );
 }
+GcValue readField(char* objData, const Type* type, const size_t index);
 [[nodiscard]] GcValue readField(Object* obj, size_t index);
+
+void writeItem(char* objData, const ArrayType* type, size_t index, GcValue gc);
 void writeItem(Object* obj, size_t index, GcValue gc);
+
+Object** itemAddress(char* arrayData,ArrayType* type,size_t index);
 Object** itemAddress(Object* array,size_t index);
 [[nodiscard]] GcValue readItem(Object* obj, size_t index);
+[[nodiscard]] GcValue readItem(char* objData, const ArrayType* type, size_t index);
+// objData 可能是 src的 对象数据，也可能是src 某一个 value object field的数据，type 表示objData对应的类型
+using FieldVisitor =const  std::function<void(Object* src,char* objData,BaseType* type,size_t,Object* field,bool objField)>;
 
-
-void walkObjectField(bool recursive,Object * obj, const std::function<bool(Object*)> &match, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &fieldVisitor);
+void walkObjectField(bool recursive,Object* src, char * curObjData,BaseType* type, FieldVisitor &fieldVisitor);
 
 
 inline void markBlack(Object* obj) {

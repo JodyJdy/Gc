@@ -80,6 +80,15 @@ Object* initializeObject(void* memory, BaseType* type) {
 }
 
 
+FieldLocation locateField(char* objData, const Type* type, const size_t index) {
+    if (type == nullptr || index >= type->fields.size() ||
+            type->fields[index] == nullptr) {
+        throw std::out_of_range("Invalid object field index");
+            }
+    return {type->fields[index], objData + type->fieldOffsets[index]};
+}
+
+
 FieldLocation locateField(Object* object, const size_t index) {
     const auto* objectType = object != nullptr
                                  ? dynamic_cast<const Type*>(object->type)
@@ -96,6 +105,13 @@ struct ItemLocation {
     const ArrayType* arrayType;
     char* address;
 };
+
+char* locateItem(char* objData, const ArrayType* type, const size_t index) {
+    if (type == nullptr || index >= type->length) {
+        throw std::out_of_range("Invalid array item index");
+    }
+    return objData + index * type->elementSize();
+}
 
 ItemLocation locateItem(Object* object, const size_t index) {
     const auto* arrayType = object != nullptr
@@ -155,6 +171,7 @@ void writeValue(char* address, const uint8_t type, const uint8_t storageType,
 GcValue readValue(const char* address, uint8_t type, uint8_t storageType) {
     GcValue value{};
     value.type = type;
+    // 指针对象， 将 address处记录的值 存储到 obj中, obj此时是一个指向 Object*  的指针!!!!
     if (storageType == POINTER) {
         std::memcpy(&value.value.obj, address, POINTER_SIZE);
         return value;
@@ -180,6 +197,8 @@ GcValue readValue(const char* address, uint8_t type, uint8_t storageType) {
             std::memcpy(&value.value.i64, address, SPACES[INT_64]);
             break;
         case OBJECT:
+            // value object， 将 obj设置为 address, obj的值 实际存储的是value object 数据起始的地址!!!!
+            //并不是对象指针！！！
             value.value.obj = const_cast<char*>(address);
             break;
         default:
@@ -287,6 +306,11 @@ void printTypeData(const BaseType* type, const char* data, std::ostream& output,
     }
 }
 
+void writeField(char* objData,  Type* type,  size_t index, const GcValue gc) {
+    const auto [field, address] = locateField(objData,type, index);
+    writeValue(address, field->type, field->storageType,
+               field->objectType, gc);
+}
 
 void writeField(Object* obj, const size_t index, const GcValue gc) {
     const auto [field, address] = locateField(obj, index);
@@ -294,6 +318,11 @@ void writeField(Object* obj, const size_t index, const GcValue gc) {
                field->objectType, gc);
 }
 
+
+Object** fieldAddress(char* objData,  Type* type, const size_t index) {
+    const auto [_, address] = locateField(objData,type, index);
+    return reinterpret_cast<Object **>(address);
+}
 
 Object** fieldAddress(Object* obj, const size_t index) {
     const auto [_, address] = locateField(obj, index);
@@ -304,12 +333,25 @@ void writePointer(Object** ref,Object *val){
     *ref = val;
 }
 
+
+GcValue readField(char* objData, const Type* type, const size_t index) {
+    const auto [field, address] = locateField(objData,type, index);
+    return readValue(address, field->type,
+                     field->storageType);
+}
+
 GcValue readField(Object* obj, const size_t index) {
     const auto [field, address] = locateField(obj, index);
     return readValue(address, field->type,
                      field->storageType);
 }
 
+void writeItem(char* objData, const ArrayType* type, const size_t index, const GcValue gc) {
+    const auto  address = locateItem(objData,type, index);
+    writeValue(address, type->elementType,
+               type->elementStorageType,
+               type->elementObjectType, gc);
+}
 void writeItem(Object* obj, const size_t index, const GcValue gc) {
     const auto [arrayType, address] = locateItem(obj, index);
     writeValue(address, arrayType->elementType,
@@ -317,10 +359,22 @@ void writeItem(Object* obj, const size_t index, const GcValue gc) {
                arrayType->elementObjectType, gc);
 }
 
+
+Object** itemAddress(char* arrayData,ArrayType* type,size_t index) {
+    const auto address = locateItem(arrayData,type, index);
+    return reinterpret_cast<Object **>(address);
+}
 Object** itemAddress(Object* array, const size_t index) {
     const auto [_, address] = locateItem(array, index);
     return reinterpret_cast<Object **>(address);
 }
+
+[[nodiscard]] GcValue readItem(char* objData, const ArrayType* type, const size_t index) {
+    const auto address = locateItem(objData,type, index);
+    return readValue(address, type->elementType,
+                     type->elementStorageType);
+}
+
 GcValue readItem(Object* obj, const size_t index) {
     const auto [arrayType, address] = locateItem(obj, index);
     return readValue(address, arrayType->elementType,
@@ -333,42 +387,54 @@ void Object::print() {
     std::cout << '\n';
 }
 
-void walkObjectField(const bool recursive,Object * obj, const std::function<bool(Object*)> &match, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &fieldVisitor){
-    if (obj == nullptr) {
+/**
+ * @param recursive 是否递归的遍历; 如果是 value object 应该默认处理
+ * @param src   cur_obj可能是 value object， src 是它所处的 Object
+ * @param curObjData 当前遍历的对象数据起始地址
+ * @param type
+ * @param fieldVisitor
+ */
+void walkObjectField(const bool recursive,Object* src,  char * curObjData,BaseType* type, FieldVisitor &fieldVisitor){
+    if (src == nullptr || curObjData == nullptr) {
         return;
     }
-    if (!match(obj)) {
-       return;
-    }
-    BaseType* type = obj->type;
+
     if (type == nullptr) {
         return;
     }
-    if (const auto* t = dynamic_cast<Type*>(type)) {
-        for (size_t i = 0; i < t->fields.size(); ++i) {
+    if (const auto* objType = dynamic_cast<Type*>(type)) {
+        for (size_t i = 0; i < objType->fields.size(); ++i) {
             const Field* f = nullptr;
-            if ( f = t->fields[i]; f == nullptr) {
+            if (f = objType->fields[i]; f == nullptr) {
                 continue;
             }
-            if (const GcValue v = readField(obj, i); v.type == OBJECT) {
-                //fieldVisitor只需要处理指针类型
+            if (const GcValue v = readField(curObjData,objType, i); v.type == OBJECT) {
+                //fieldVisitor只需要处理指针类型，标记时使用src， 因为obj可能是src的一部分
+                // 此时obj没有对象头, gc标记时不需要考虑obj
                 if (f->storageType == POINTER) {
-                    fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),true);
+                    fieldVisitor(src,curObjData,type, i, static_cast<Object*>(v.value.obj),true);
                 }
-                if (recursive) {
-                    walkObjectField(true,static_cast<Object*>(v.value.obj),match,fieldVisitor);
+
+                if (f->storageType == POINTER && recursive) {
+                    const auto walk = static_cast<Object*>(v.value.obj);
+                    walkObjectField(true,walk,objectData(walk),walk->type,fieldVisitor);
+                } else {
+                    walkObjectField(true,src,static_cast<char *>(v.value.obj),f->objectType,fieldVisitor);
                 }
             }
         }
-    } else if (const auto* a = dynamic_cast<ArrayType*>(type)) {
-            const bool elementIsPointer = a->elementStorageType == POINTER;
-            for (uint32_t i = 0; i < a->length; ++i) {
-                if (const GcValue v = readItem(obj, i); v.type == OBJECT) {
+    } else if (const auto* arrayType = dynamic_cast<ArrayType*>(type)) {
+            const bool elementIsPointer = arrayType->elementStorageType == POINTER;
+            for (uint32_t i = 0; i < arrayType->length; ++i) {
+                if (const GcValue v = readItem(curObjData,arrayType, i); v.type == OBJECT) {
                     if (elementIsPointer) {
-                        fieldVisitor(obj, i, static_cast<Object*>(v.value.obj),false);
+                        fieldVisitor(src,curObjData,type, i, static_cast<Object*>(v.value.obj),false);
                     }
-                    if (recursive) {
-                        walkObjectField(true,static_cast<Object*>(v.value.obj),match,fieldVisitor);
+                    if (elementIsPointer && recursive) {
+                        const auto walk = static_cast<Object*>(v.value.obj);
+                        walkObjectField(true,walk,objectData(walk),arrayType->elementObjectType,fieldVisitor);
+                    } else {
+                        walkObjectField(true,src,static_cast<char *>(v.value.obj),arrayType->elementObjectType,fieldVisitor);
                     }
                 }
             }

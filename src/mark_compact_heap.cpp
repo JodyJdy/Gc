@@ -257,10 +257,7 @@ void ConcurrentMarkCompactHeap::moveStackReference() {
 void ConcurrentMarkCompactHeap::moveHeapReference(char* curEnd) {
 
     const auto start = reinterpret_cast<uintptr_t>(heapStart);
-    auto match = [](const Object*) {
-        return true;
-    };
-    auto fieldVisitor = [start,this](Object* src, const size_t index, Object* field, const bool objField) {
+    auto fieldVisitor = [start,this](Object* src,char* objData,BaseType* type, const size_t index, Object* field, const bool objField) {
         //堆遍历时， src 一定不包含 mark的,不需要执行clearMark
         if (field && !isMoved(field)) {
             Object* fieldNoMark = clearMark(field);
@@ -270,17 +267,17 @@ void ConcurrentMarkCompactHeap::moveHeapReference(char* curEnd) {
             //计算field移动后的地址
             Object* movedField = setMark(reinterpret_cast<Object *>(addr - offset + start) ,MOVED_MARK);
             if (objField) {
-                Object** fieldAddr =  fieldAddress(src,index);
+                Object** fieldAddr =  fieldAddress(objData,dynamic_cast< Type *>(type),index);
                 casWritePointer(fieldAddr,field,movedField);
             } else {
-                Object** itemAddr = itemAddress(src,index);
+                Object** itemAddr = itemAddress(objData,dynamic_cast<ArrayType *>(type),index);
                 casWritePointer(itemAddr,field,movedField);
             }
         }
     };
 
-    walkHeap(heapStart, curEnd, [match,fieldVisitor](Object *obj) {
-        walkObjectField(false,obj,match,fieldVisitor);
+    walkHeap(heapStart, curEnd, [fieldVisitor](Object *obj) {
+        walkObjectField(false,obj,objectData(obj),obj->type,fieldVisitor);
     });
 }
 
@@ -400,7 +397,7 @@ void ConcurrentMarkCompactHeap::markPhase(MutatorManager &manager) {
         return shouldProcess;
     };
     //field置灰加入队列
-    auto fieldProcess = [&workList](Object *, size_t, Object *field, bool) {
+    auto fieldProcess = [&workList](Object *, char*,BaseType*,size_t, Object *field, bool) {
         if (field) {
             field = clearMark(field);
             markGray(field);

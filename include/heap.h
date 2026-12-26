@@ -44,7 +44,7 @@ protected:
     Heap() = default;
 };
 
-std::function<void(Object* obj,size_t,Object* field,bool objField)> workAddFieldFunc(std::stack<Object*> &stack);
+FieldVisitor workAddFieldFunc(std::stack<Object*> &stack);
 const std::function defaultPostProcess = [](Object*){};
 const std::function defaultPreProcess = [](Object*){return true;};
 
@@ -55,7 +55,7 @@ const std::function defaultPreProcess = [](Object*){return true;};
  * @param processField 处理对象的field
  * @param postProcess  field处理完后的后置处理
  */
-void processWorkList(std::stack<Object*>& workList, const std::function<bool(Object*)> &preprocess, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &processField, const std::function<void(Object*)> &postProcess = defaultPostProcess);
+void processWorkList(std::stack<Object*>& workList, const std::function<bool(Object*)> &preprocess, FieldVisitor&processField, const std::function<void(Object*)> &postProcess = defaultPostProcess);
 template <typename Visitor>
 void walkHeapRange(char* start,const char* end,Visitor visitor){ 
         char* cursor = start;

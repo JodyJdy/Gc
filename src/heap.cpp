@@ -6,20 +6,20 @@
 #include "mutator.h"
 
 
-std::function<void(Object* obj,size_t,Object* field,bool objField)> workAddFieldFunc(std::stack<Object*> &stack) {
-    return [&stack](Object*,size_t, Object* field,bool ) {
+FieldVisitor workAddFieldFunc(std::stack<Object*> &stack) {
+    return [&stack](Object*,char*,BaseType*,size_t, Object* field,bool ) {
         if (field) {
             stack.push(field);
         }
     };
 }
 
-void processWorkList(std::stack<Object*>& workList, const std::function<bool(Object*)> &preprocess, const std::function<void(Object* obj,size_t,Object* field,bool objField)> &processField, const std::function<void(Object*)> &postProcess) {
+void processWorkList(std::stack<Object*>& workList, const std::function<bool(Object*)> &preprocess,FieldVisitor &processField, const std::function<void(Object*)> &postProcess) {
     while (!workList.empty()) {
         Object* obj = workList.top();
         workList.pop();
         if (preprocess(obj)) {
-            walkObjectField(false,obj,[](Object*){return true;},processField);
+            walkObjectField(false,obj,objectData(obj),obj->type,processField);
         }
         postProcess(obj);
     }
@@ -28,22 +28,19 @@ void processWorkList(std::stack<Object*>& workList, const std::function<bool(Obj
 
 
 void fixObjectForwarding(Object* obj) {
-    auto match = [](const Object*) {
-        return true;
-    };
-    auto fieldVisitor = [](Object* src, const size_t index,  Object* field, const bool objField) {
+    auto fieldVisitor = [](Object* src, char* objData,BaseType* type,const size_t index,  Object* field, const bool objField) {
         //这里一定要使用cas去修改，并发修正引用时，不会和Mutator冲突
         if (field && field->forwarding) {
             if (objField) {
-                const auto addr = fieldAddress(src,index);
+                const auto addr = fieldAddress(objData,dynamic_cast<Type *>(type),index);
                 casWritePointer(addr,field,field->forwarding);
             } else {
-                const auto addr = itemAddress(src,index);
+                const auto addr = itemAddress(objData,dynamic_cast<ArrayType *>(type),index);
                 casWritePointer(addr,field,field->forwarding);
             }
         }
     };
-    walkObjectField(false,obj,match,fieldVisitor);
+    walkObjectField(false,obj,objectData(obj),obj->type,fieldVisitor);
 }
 
 void fixStackForwarding(const MutatorManager& manager){

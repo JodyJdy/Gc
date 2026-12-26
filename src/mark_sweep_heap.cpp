@@ -218,7 +218,7 @@ void ConcurrentMarkSweepHeap::markPhase(MutatorManager &manager) {
         return shouldProcess;
     };
     //field置灰加入队列
-    auto fieldProcess = [&workList](Object*,size_t, Object* field,bool ) {
+    auto fieldProcess = [&workList](Object*,char*,BaseType*,size_t, Object* field,bool ) {
         if (field) {
             markGray(field);
             workList.push(field);

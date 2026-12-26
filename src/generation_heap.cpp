@@ -55,8 +55,7 @@ std::function<void(Object*, Object**, Object*)> GenerationalHeap::getWriteBarrie
 }
 
 void GenerationalHeap::markYoung(const MutatorManager& manager){
-    auto match = [](const Object*) {return true;};
-    auto fieldVisitor = [this](Object*, const size_t , Object * field,bool) {
+    auto fieldVisitor = [this](Object*,char*,BaseType*, const size_t , Object * field,bool) {
         if(field == nullptr ||!isInYoungGen(field)){
             return;
         }
@@ -65,7 +64,7 @@ void GenerationalHeap::markYoung(const MutatorManager& manager){
 
     //记忆集中的老年代对象作为额外根，标记年轻代对象,无需递归处理
     rememberedSet.forEach([&](Object* oldObj) {
-        walkObjectField(false,oldObj,match,fieldVisitor);
+        walkObjectField(false,oldObj,objectData(oldObj),oldObj->type,fieldVisitor);
     });
     youngGen->markPhase(manager);
 }
@@ -131,15 +130,14 @@ void GenerationalHeap::markPhase(const MutatorManager& manager){
 }
 
 void GenerationalHeap::rebuildRememberSet(){
-    auto match = [](const Object*) {return true;};
-    auto fieldVisitor = [this](Object* obj, const size_t , const Object * field,bool) {
+    auto fieldVisitor = [this](Object* src,char*,BaseType*, const size_t , const Object * field,bool) {
         //存在 老年代对象-> 新生代的引用
         if(field && this->isInYoungGen(field)){
-            this->rememberedSet.add(obj);
+            this->rememberedSet.add(src);
         }
     };
-    oldGen->walkHeap([&match,&fieldVisitor](Object* obj){
-        walkObjectField(false,obj,match,fieldVisitor);
+    oldGen->walkHeap([&fieldVisitor](Object* obj){
+        walkObjectField(false,obj,objectData(obj),obj->type,fieldVisitor);
     });
 }
 
@@ -175,22 +173,21 @@ void GenerationalHeap::collect(MutatorManager& manager) {
 
 void GenerationalHeap::fixRememberSetReferences() {
     //修正记忆集中的引用，让老年代指向年轻对象的新地址
-    auto match = [](const Object*) {return true;};
-    auto fieldVisitor = [this](Object* obj, const size_t index , const Object * field, const bool objField) {
+    auto fieldVisitor = [this](Object* src,char* objData,BaseType* type, const size_t index , const Object * field, const bool objField) {
         if (!isInYoungGen(field)) {
             return;
         }
         if (field->forwarding) {
             if (objField) {
-                writeField(obj,index,GcValue(field->forwarding));
+                writeField(objData,dynamic_cast<Type *>(type),index,GcValue(field->forwarding));
             } else {
-                writeItem(obj,index,GcValue(field->forwarding));
+                writeItem(objData,dynamic_cast<ArrayType*>(type),index,GcValue(field->forwarding));
             }
         }
     };
     //老年代指向的年轻代被晋升到了老年代中，需要修正相关引用
     rememberedSet.forEach([&](Object* oldObj) {
-        walkObjectField(false,oldObj,match,fieldVisitor);
+        walkObjectField(false,oldObj,objectData(oldObj),oldObj->type,fieldVisitor);
     });
 }
 

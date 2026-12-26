@@ -154,7 +154,7 @@ void ConcurrentRefCountHeap::trialDelete(bool incRef, const std::stack<Object *>
         return true;
     };
 
-    auto fieldProcess = [&worksCopy, incRef](Object*,size_t, Object* field,bool ) {
+    auto fieldProcess = [&worksCopy, incRef](Object*,char*,BaseType*,size_t, Object* field,bool ) {
         if (field) {
             if (incRef) {
                 field->refCount.fetch_add(1);
