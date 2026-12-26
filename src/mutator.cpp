@@ -188,7 +188,7 @@ void Mutator::run() {
     const std::vector<int> actions{
         ALLOC_OBJ, DELETE_OBJ, READ_OBJ_FIELD, WRITE_OBJ_FIELD, WRITE_OBJ,
     };
-    const std::vector weights{15, 10, 20, 20, 15};
+    const std::vector weights{10, 30, 20, 20, 20};
     WeightRandom actionGenerator(actions, weights);
 
     MUTATOR_LOG(id, "started");
