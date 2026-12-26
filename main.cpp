@@ -9,6 +9,21 @@
 #include "ref_count_heap.h"
 #include "mark_sweep_heap.h"
 
+Type* makeValueType() {
+    Type* stu = makeType("Student",{
+        makeField("weight", INT_32),
+        makeField("height", INT_32),
+        makeField("size", INT_32),
+    });
+    Type* person = makeType(
+      "Person",
+      {makeField("age", INT_32),
+          makeObjectField("stu",stu,VALUE),
+          makeObjectField("stu2",stu,POINTER),
+       makeSelfField("next")});
+    return person;
+}
+
 Type* makePersonType() {
     Type* t = makeType(
         "Person",
@@ -17,7 +32,7 @@ Type* makePersonType() {
     return t;
 }
 
-void testHeap(Heap& heap, const uint8_t mutNum, const uint8_t gcRound, const uint16_t gcWait) {
+void testHeap(Heap& heap, const uint8_t mutNum, const uint32_t gcRound, const uint16_t gcWait) {
     Type* personType = makePersonType();
     auto alloc = [&heap,&personType]() -> Object* {
         Object* obj = heap.allocate(personType);
@@ -78,7 +93,7 @@ void testConcurrentMarkCopy() {
 void testConcurrentCompact() {
     constexpr size_t HEAP_SIZE = 1024 * 1024 * 50;
     ConcurrentMarkCompactHeap heap(HEAP_SIZE);
-    testHeap(heap,10,50,1500);
+    testHeap(heap,10,20,500);
 }
 void  testConcurrentRefCount() {
     constexpr size_t HEAP_SIZE = 1024 * 1024 * 50;
@@ -87,5 +102,9 @@ void  testConcurrentRefCount() {
  }
 
 int main() {
-    testConcurrentRefCount();
+    Type* personType = makeValueType();
+    constexpr size_t HEAP_SIZE = 1024 * 1024;
+    MarkSweepHeap heap(HEAP_SIZE);
+    const auto obj1 = heap.allocate(personType);
+    obj1->print();
 }

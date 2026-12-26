@@ -62,7 +62,14 @@ Field* makeSelfField(std::string name, const uint8_t storageType) {
 }
 
 Type* makeType(std::string name, std::vector<Field*> fields) {
-    return new Type(std::move(name), std::move(fields));
+    const auto t = new Type(std::move(name), std::move(fields));
+    //延迟填充自引用类型
+    for (const auto& field : t->fields) {
+        if (field->objectType == SELF_TYPE) {
+            field->objectType = t;
+        }
+    }
+    return t;
 }
 
 ArrayType* makeArrayType(std::string name, const uint32_t length,

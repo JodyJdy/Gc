@@ -207,7 +207,11 @@ void printValue(const uint8_t type, const uint8_t storageType, const BaseType* o
     const GcValue value = readValue(data, type, storageType);
     if (storageType == POINTER) {
         if (type == OBJECT) {
-            printObject(static_cast<Object*>(value.value.obj), output, visited);
+            if (value.value.obj == nullptr) {
+               output << "null";
+            } else {
+                printObject(static_cast<Object*>(value.value.obj), output, visited);
+            }
         } else {
             output << value.value.obj;
         }
