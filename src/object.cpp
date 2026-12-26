@@ -9,7 +9,6 @@
 
 #include "object.h"
 
-namespace {
 
 void writeNullPointer(char* address) {
     void* nullPointer = NULL_POINTER;
@@ -59,7 +58,6 @@ void initializeTypeData(char* data, const BaseType* type) {
     }
 }
 
-} // namespace
 
 char* objectData(Object* object) {
     return object != nullptr ? reinterpret_cast<char*>(object) + sizeof(Object)

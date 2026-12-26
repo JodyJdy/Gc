@@ -23,7 +23,7 @@ Object **pickRandomField(Object *obj) {
     }
     BaseType *type = obj->type;
 
-    int index;
+    size_t index;
     if (const auto *t1 = dynamic_cast<Type *>(type)) {
         index = randomRange(t1->fields.size());
         do {
@@ -48,48 +48,23 @@ Object **pickRandomField(Object *obj) {
 
 Mutator::Mutator(STWController &ctrl, const size_t id)
     : id(id), ctrl(ctrl) {
+    stack.reserve(INIT_STACK);
 }
 
 void Mutator::setManager(MutatorManager *m) {
     this->manager = m;
 }
 
-void Mutator::createFrame() {
-    if (frame && frame->stack.size() < MAX_FRAME_SIZE / 2) {
-        return;
-    }
-    const auto new_f = new Frame(frame);
-    if (frame) {
-        frame->next = new_f;
-    }
-    frame = new_f;
-#ifdef MUTATOR_LOG_VERBOSE
-    MUTATOR_LOG(id, "create frame (stack.cap=" << frame->stack.capacity() << ")");
-#endif
-}
 
-void Mutator::deleteFrame() {
-    if (!frame || !frame->prev || frame->stack.size() < MAX_FRAME_SIZE / 2) {
+void Mutator::readObjField()  {
+    if (stack.empty() || !readBarrier) {
         return;
     }
-    const Frame *delF = frame;
-    frame->prev->next = nullptr;
-    frame = frame->prev;
-    delete delF;
-#ifdef MUTATOR_LOG_VERBOSE
-    MUTATOR_LOG(id, "delete frame");
-#endif
-}
-
-void Mutator::readObjField() const {
-    if (!frame || frame->stack.empty() || !readBarrier) {
+    if (stack.empty()) {
         return;
     }
-    if (frame->stack.size() == 0) {
-        return;
-    }
-    const int pick = randomRange(frame->stack.size());
-    Object *obj = clearMark(frame->stack[pick]);
+    const int pick = randomRange(stack.size());
+    Object *obj = clearMark(stack[pick]);
 
     if (!obj) {
         return;
@@ -102,18 +77,18 @@ void Mutator::readObjField() const {
 #ifdef MUTATOR_LOG_VERBOSE
     MUTATOR_LOG(id, "read stack[" << pick << "] obj field");
 #endif
-    if (frame->stack.size() == 0) {
+    if (stack.empty()) {
         return;
     }
-    frame->stack[randomRange(frame->stack.size())] = readBarrier(ref);
+    stack[randomRange(stack.size())] = readBarrier(ref);
 }
 
-void Mutator::writeObj() const {
-    if (!frame || frame->stack.empty()) {
+void Mutator::writeObj()  {
+    if (stack.empty()) {
         return;
     }
-    const int src = randomRange(frame->stack.size());
-    Object * &obj = frame->stack[src];
+    const int src = randomRange(stack.size());
+    Object * &obj = stack[src];
     if (!obj) {
         return;
     }
@@ -123,12 +98,12 @@ void Mutator::writeObj() const {
     obj = callAlloc();
 }
 
-void Mutator::writeObjField() const {
-    if (!frame || frame->stack.empty()) {
+void Mutator::writeObjField()  {
+    if (stack.empty()) {
         return;
     }
-    const int src = randomRange(frame->stack.size());
-    Object *obj = clearMark(frame->stack[src]);
+    const int src = randomRange(stack.size());
+    Object *obj = clearMark(stack[src]);
     if (!obj) {
         return;
     }
@@ -141,13 +116,7 @@ void Mutator::writeObjField() const {
 }
 
 void Mutator::addObj(Object *obj) {
-    if (!frame) {
-        this->createFrame();
-    }
-    if (frame->stack.size() == frame->stack.capacity()) {
-        this->createFrame();
-    }
-    this->frame->stack.push_back(obj);
+    stack.push_back(obj);
 }
 
 void Mutator::allocObj() {
@@ -159,15 +128,15 @@ void Mutator::allocObj() {
 #endif
 }
 
-void Mutator::deleteObj() const {
-    if (!frame || frame->stack.empty()) {
+void Mutator::deleteObj()  {
+    if (stack.empty()) {
         return;
     }
-    const int pick = randomRange(frame->stack.size());
+    const int pick = randomRange(stack.size());
 #ifdef MUTATOR_LOG_VERBOSE
     MUTATOR_LOG(id, "delete obj[" << pick << "/" << frame->stack.size() << "]");
 #endif
-    frame->stack[pick] = nullptr;
+    stack[pick] = nullptr;
 }
 
 void Mutator::stopTheWorld() const {
@@ -187,14 +156,14 @@ void Mutator::stopTheWorld() const {
 }
 
 Object *Mutator::randomAliveObj() const {
-    if (!frame || frame->stack.empty()) {
+    if (stack.empty()) {
         return nullptr;
     }
-    if (frame->stack.size() == 0) {
+    if (stack.size() == 0) {
         throw std::runtime_error("randomAliveObj: stack empty");
     }
-    const int pick = randomRange(frame->stack.size());
-    Object *obj = clearMark(frame->stack[pick]);
+    const int pick = randomRange(stack.size());
+    Object *obj = clearMark(stack[pick]);
     if (!obj) {
         return nullptr;
     }
@@ -217,17 +186,14 @@ Object *Mutator::callAlloc() const {
 
 void Mutator::run() {
     const std::vector<int> actions{
-        ALLOC_OBJ, DELETE_OBJ, READ_OBJ_FIELD, WRITE_OBJ_FIELD, WRITE_OBJ, CREATE_FRAME, DELETE_FRAME
+        ALLOC_OBJ, DELETE_OBJ, READ_OBJ_FIELD, WRITE_OBJ_FIELD, WRITE_OBJ,
     };
-    const std::vector weights{15, 10, 20, 20, 15, 5, 5};
+    const std::vector weights{15, 10, 20, 20, 15};
     WeightRandom actionGenerator(actions, weights);
 
     MUTATOR_LOG(id, "started");
     while (!exit) {
         const int action = actionGenerator.next();
-        if (!this->frame) {
-            this->createFrame();
-        }
         switch (action) {
             case ALLOC_OBJ:
                 this->allocObj();
@@ -243,12 +209,6 @@ void Mutator::run() {
                 break;
             case WRITE_OBJ_FIELD:
                 this->writeObjField();
-                break;
-            case CREATE_FRAME:
-                this->createFrame();
-                break;
-            case DELETE_FRAME:
-                this->deleteFrame();
                 break;
             default:
                 break;

@@ -144,8 +144,7 @@ std::vector<std::pair<char*, char*>> FreeList::usedRanges(char* heapStart,char* 
     return std::move(ranges);
 }
 
-ConcurrentFreeList::ConcurrentFreeList() {
-}
+ConcurrentFreeList::ConcurrentFreeList() = default;
 
 
 void ConcurrentFreeList::initialize(char *start, const size_t totalSize) {

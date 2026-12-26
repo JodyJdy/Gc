@@ -48,37 +48,31 @@ void fixObjectForwarding(Object* obj) {
 
 void fixStackForwarding(const MutatorManager& manager){
     for (auto& m : mutators) {
-        for (Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object*& obj : f->stack) {
+            for (Object*& obj : m.stack) {
                 //含有转发地址，进行替换
                 if(obj != nullptr && obj->forwarding){
                     obj = obj->forwarding;
                 }
             }
-        }
     }
 }
 void initRoots(std::stack<Object *> &workList) {
     for (const auto& m : mutators) {
-        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object* obj : f->stack) {
+            for (Object* obj : m.stack) {
                 if (obj) {
                    workList.push(obj);
                 }
             }
         }
-    }
 }
 
 void initRootsColor(std::stack<Object *> &workList, const ObjectColor color){
     for (const auto& m : mutators) {
-        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object* obj : f->stack) {
+            for (Object* obj : m.stack) {
                 if (obj) {
                     obj->color = color;
                     workList.push(clearMark(obj));
                 }
             }
-        }
     }
 }

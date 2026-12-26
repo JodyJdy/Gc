@@ -242,16 +242,14 @@ void ConcurrentMarkCompactHeap::calForwardingAddress() {
 
 void ConcurrentMarkCompactHeap::moveStackReference() {
     const auto start = reinterpret_cast<uintptr_t>(heapStart);
-    for (const auto &m: mutators) {
-        for (Frame *f = m.frame; f != nullptr; f = f->prev) {
-            for (Object *&obj: f->stack) {
+    for (auto &m: mutators) {
+            for (Object *&obj: m.stack) {
                 if (obj != nullptr && !isMoved(obj)) {
                     const uintptr_t addr = reinterpret_cast<uintptr_t>(obj) - start;
                     const uint32_t offset = table.findOffset(addr);
                     obj = setMark(reinterpret_cast<Object *>(addr - offset + start), MOVED_MARK);
                 }
             }
-        }
     }
 
 }

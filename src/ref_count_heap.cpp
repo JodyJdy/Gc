@@ -48,13 +48,11 @@ void ConcurrentRefCountHeap::collect(MutatorManager &manager) {
 
 static void initRoots(std::unordered_set<Object*>& roots) {
     for (const auto& m : mutators) {
-        for (const Frame* f = m.frame; f != nullptr; f = f->prev) {
-            for (Object* obj : f->stack) {
+            for (Object* obj : m.stack) {
                 if (obj) {
                     roots.insert(obj);
                 }
             }
-        }
     }
 }
 

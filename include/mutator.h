@@ -61,19 +61,8 @@ public:
 
 int randomRange(int n);
 
-#define MAX_FRAME_SIZE 20
+#define  INIT_STACK 100
 
-struct Frame
-{
-    Frame *prev = nullptr;
-    Frame *next = nullptr;
-    std::vector<Object *> stack;
-
-    explicit Frame(Frame *prev) : prev(prev)
-    {
-        stack.reserve(MAX_FRAME_SIZE);
-    }
-};
 
 enum Mutator_Action
 {
@@ -82,8 +71,6 @@ enum Mutator_Action
     READ_OBJ_FIELD,
     WRITE_OBJ_FIELD,
     WRITE_OBJ,
-    CREATE_FRAME,
-    DELETE_FRAME,
 };
 
 inline const char* actionName(const int action) {
@@ -91,8 +78,6 @@ inline const char* actionName(const int action) {
         case ALLOC_OBJ:    return "ALLOC";
         case DELETE_OBJ:   return "DELETE";
         case WRITE_OBJ:    return "WRITE";
-        case CREATE_FRAME: return "NEW_FRAME";
-        case DELETE_FRAME: return "DEL_FRAME";
         default:           return "UNKNOWN";
     }
 }
@@ -149,10 +134,11 @@ extern std::vector<Mutator> mutators;
 struct Mutator
 {
     size_t id = 0;
-    Frame *frame = nullptr;
     STWController &ctrl;
     bool exit = false;
     MutatorManager* manager = nullptr;
+
+    std::vector<Object *> stack;
 
     explicit Mutator(STWController &ctrl, size_t id = 0);
 
@@ -162,16 +148,13 @@ struct Mutator
 
     void setManager(MutatorManager* m);
 
-    void createFrame();
-    void deleteFrame();
-
-    void readObjField() const;
-    void writeObj() const;
-    void writeObjField() const;
+    void readObjField() ;
+    void writeObj() ;
+    void writeObjField() ;
 
     void addObj(Object* obj);
     void allocObj();
-    void deleteObj() const;
+    void deleteObj() ;
 
     void stopTheWorld() const;
 
