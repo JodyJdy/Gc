@@ -418,7 +418,7 @@ void walkObjectField(const bool recursive,Object* src,  char * curObjData,BaseTy
                 if (f->storageType == POINTER && recursive) {
                     const auto walk = static_cast<Object*>(v.value.obj);
                     walkObjectField(true,walk,objectData(walk),walk->type,fieldVisitor);
-                } else {
+                } else if (f->storageType != POINTER) {
                     walkObjectField(true,src,static_cast<char *>(v.value.obj),f->objectType,fieldVisitor);
                 }
             }
@@ -433,7 +433,8 @@ void walkObjectField(const bool recursive,Object* src,  char * curObjData,BaseTy
                     if (elementIsPointer && recursive) {
                         const auto walk = static_cast<Object*>(v.value.obj);
                         walkObjectField(true,walk,objectData(walk),arrayType->elementObjectType,fieldVisitor);
-                    } else {
+                    }
+                    else if (!elementIsPointer) {
                         walkObjectField(true,src,static_cast<char *>(v.value.obj),arrayType->elementObjectType,fieldVisitor);
                     }
                 }
