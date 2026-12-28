@@ -277,7 +277,7 @@ void ConcurrentMarkCompactHeap::moveHeapReference(char* curEnd) {
     };
 
     walkHeap(heapStart, curEnd, [fieldVisitor](Object *obj) {
-        walkObjectField(false,obj,objectData(obj),obj->type,fieldVisitor);
+        walkObjectField(false,obj,fieldVisitor);
     });
 }
 

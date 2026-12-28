@@ -163,6 +163,8 @@ using FieldVisitor =const  std::function<void(Object* src,char* objData,BaseType
 
 void walkObjectField(bool recursive,Object* src, char * curObjData,BaseType* type, FieldVisitor &fieldVisitor);
 
+void walkObjectField(bool recursive,Object* src, FieldVisitor &fieldVisitor);
+
 
 inline void markBlack(Object* obj) {
     obj->color = ObjectColor::BLACK;

@@ -415,10 +415,11 @@ void walkObjectField(const bool recursive,Object* src,  char * curObjData,BaseTy
                     fieldVisitor(src,curObjData,type, i, static_cast<Object*>(v.value.obj),true);
                 }
 
-                if (f->storageType == POINTER && recursive) {
+                if (f->storageType == POINTER && recursive && v.value.obj) {
                     const auto walk = static_cast<Object*>(v.value.obj);
                     walkObjectField(true,walk,objectData(walk),walk->type,fieldVisitor);
                 } else if (f->storageType != POINTER) {
+                    //此时的地址是 src内部地址，v.value.obj绝不为空
                     walkObjectField(true,src,static_cast<char *>(v.value.obj),f->objectType,fieldVisitor);
                 }
             }
@@ -430,7 +431,7 @@ void walkObjectField(const bool recursive,Object* src,  char * curObjData,BaseTy
                     if (elementIsPointer) {
                         fieldVisitor(src,curObjData,type, i, static_cast<Object*>(v.value.obj),false);
                     }
-                    if (elementIsPointer && recursive) {
+                    if (elementIsPointer && recursive && v.value.obj) {
                         const auto walk = static_cast<Object*>(v.value.obj);
                         walkObjectField(true,walk,objectData(walk),arrayType->elementObjectType,fieldVisitor);
                     }
@@ -440,6 +441,10 @@ void walkObjectField(const bool recursive,Object* src,  char * curObjData,BaseTy
                 }
             }
     }
+}
+
+void walkObjectField(bool recursive,Object* src, FieldVisitor &fieldVisitor) {
+    walkObjectField(recursive,src,objectData(src),src->type,fieldVisitor);
 }
 
 static constexpr int kMinSleepUs = 20;

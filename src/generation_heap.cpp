@@ -64,7 +64,7 @@ void GenerationalHeap::markYoung(const MutatorManager& manager){
 
     //记忆集中的老年代对象作为额外根，标记年轻代对象,无需递归处理
     rememberedSet.forEach([&](Object* oldObj) {
-        walkObjectField(false,oldObj,objectData(oldObj),oldObj->type,fieldVisitor);
+        walkObjectField(false,oldObj,fieldVisitor);
     });
     youngGen->markPhase(manager);
 }
@@ -137,7 +137,7 @@ void GenerationalHeap::rebuildRememberSet(){
         }
     };
     oldGen->walkHeap([&fieldVisitor](Object* obj){
-        walkObjectField(false,obj,objectData(obj),obj->type,fieldVisitor);
+        walkObjectField(false,obj,fieldVisitor);
     });
 }
 
@@ -187,7 +187,7 @@ void GenerationalHeap::fixRememberSetReferences() {
     };
     //老年代指向的年轻代被晋升到了老年代中，需要修正相关引用
     rememberedSet.forEach([&](Object* oldObj) {
-        walkObjectField(false,oldObj,objectData(oldObj),oldObj->type,fieldVisitor);
+        walkObjectField(false,oldObj,fieldVisitor);
     });
 }
 

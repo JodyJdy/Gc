@@ -19,7 +19,7 @@ void processWorkList(std::stack<Object*>& workList, const std::function<bool(Obj
         Object* obj = workList.top();
         workList.pop();
         if (preprocess(obj)) {
-            walkObjectField(false,obj,objectData(obj),obj->type,processField);
+            walkObjectField(false,obj,processField);
         }
         postProcess(obj);
     }
@@ -40,7 +40,7 @@ void fixObjectForwarding(Object* obj) {
             }
         }
     };
-    walkObjectField(false,obj,objectData(obj),obj->type,fieldVisitor);
+    walkObjectField(false,obj,fieldVisitor);
 }
 
 void fixStackForwarding(const MutatorManager& manager){
